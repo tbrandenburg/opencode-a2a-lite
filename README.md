@@ -160,7 +160,7 @@ opencode-a2a-lite --help | --version
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--workspace`        | Trusted directory, absolute or cwd-relative. Defaults to cwd; `A2A_WORKSPACE` (absolute) is accepted, the flag wins.                                         |
 | `--port`, `A2A_PORT` | Listen port (bound to `127.0.0.1`). Default 41241; `0` requests an OS-assigned port.                                                                         |
-| `--access`           | Startup-only [access level](#access-levels): `read` (default), `edit`, `danger-full-access` or `inherit`.                                                               |
+| `--access`           | Startup-only [access level](#access-levels): `read` (default), `edit`, `danger-full-access` or `inherit`.                                                    |
 | `--pass-env NAME`    | Also pass a named, existing variable to OpenCode; repeat for more. Runtime, configuration, endpoint, host, proxy and injection-sensitive names are rejected. |
 | `--no-env`           | Do not pass the automatic provider keys (same as `--pass-env ""`).                                                                                           |
 | `--enable activity`  | Opt-in: also publish tool calls and reasoning as an `activity` artifact. See [below](#tool-and-reasoning-activity).                                          |

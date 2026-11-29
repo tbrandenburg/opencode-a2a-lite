@@ -487,7 +487,10 @@ await import(${JSON.stringify(join(temp, "acp-peer.js"))});
       assert.equal(await child.exited, 0);
       assert(existsSync(temp), "native HOME must survive shutdown");
       assert.match(child.output.stderr, /inherited OpenCode environment and native permissions/);
-      assert.doesNotMatch(child.output.stderr, /private runtime launch lock|native-secret-sentinel/);
+      assert.doesNotMatch(
+        child.output.stderr,
+        /private runtime launch lock|native-secret-sentinel/,
+      );
       await assert.rejects(fetch(ready.url, { signal: AbortSignal.timeout(2_000) }));
     } finally {
       const owned = peerRecord(record);

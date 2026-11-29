@@ -129,14 +129,25 @@ try {
             assert(!gateway.output.stderr.includes(secret), "environment value leaked");
           }
         }
-        const first = requests[0] as { messages?: { role: string; content: unknown }[] };
+        // Title/summary generation can also use the fixture; inspect only task model calls.
+        const taskCalls = (
+          requests as { messages?: { role: string; content: unknown }[] }[]
+        ).filter((body) => {
+          const user = body.messages?.filter((message) => message.role === "user").at(-1);
+          return (
+            user?.content === prompt ||
+            JSON.stringify(user?.content) === JSON.stringify([{ type: "text", text: prompt }])
+          );
+        });
+        assert(taskCalls.length >= 3, "scripted shell call was not attempted");
         assert(
-          JSON.stringify(first?.messages?.filter((message) => message.role === "system")).includes(
-            role,
+          taskCalls.every((body) =>
+            JSON.stringify(body.messages?.filter((message) => message.role === "system")).includes(
+              role,
+            ),
           ),
-          "native global agent configuration not loaded",
+          "native global agent configuration not loaded: " + transport + "/" + effect,
         );
-        assert(requests.length >= 3, "scripted shell call was not attempted");
         assert.equal(readFileSync(edit, "utf8"), "after\n");
         assert.equal(readFileSync(mcp + ".ping", "utf8"), "called");
         assert.equal(existsSync(shell), effect === "allow");
