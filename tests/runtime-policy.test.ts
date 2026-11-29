@@ -62,7 +62,7 @@ test("CLI table: every rejected combination and the two remaining coupling error
     ["--access", "Edit"],
     ["--access", "yolo"],
   ])
-    rejects(bad, /Invalid --access value: use read, edit or danger-full-access/);
+    rejects(bad, /Invalid --access value: use read, edit, danger-full-access or inherit/);
   for (const bad of [
     ["--access"],
     ["--access", "edit", "--access", "edit"],
@@ -76,7 +76,7 @@ test("removed flags fail with one sentence naming the replacement", () => {
   const replaced: [string[], RegExp][] = [
     [
       ["--policy", "edit"],
-      /^--policy was replaced by --access \(read\|edit\|danger-full-access\)$/,
+      /^--policy was replaced by --access \(read\|edit\|danger-full-access\|inherit\)$/,
     ],
     [["--policy"], /^--policy was replaced by --access/],
     [["--policy=edit"], /Invalid arguments/],
