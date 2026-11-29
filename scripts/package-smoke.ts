@@ -96,6 +96,7 @@ try {
   assert.equal(help.status, 0, "installed npm exec --help failed");
   assert.match(help.stdout, /Usage: opencode-a2a-lite/);
   assert.match(help.stdout, /A2A_NAME/);
+  assert.match(help.stdout, /inherit uses the original environment/);
   assert.equal(exec(["-h"]).status, 0);
   const installs = readdirSync(join(temp, "cache", "_npx"));
   assert.equal(installs.length, 1);
@@ -137,7 +138,11 @@ try {
   );
   reject(
     ["--workspace", ".", "--port", "0", "--access", "supervised"],
-    /Invalid --access value: use read, edit or danger-full-access/,
+    /Invalid --access value: use read, edit, danger-full-access or inherit/,
+  );
+  reject(
+    ["--workspace", ".", "--port", "0", "--access", "inherit", "--no-env"],
+    /--access inherit cannot combine/,
   );
   reject(["--workspace", "--version"], /Use --help/);
   reject(["--workspace"], /Use --help/);
@@ -441,6 +446,54 @@ await import(${JSON.stringify(join(temp, "acp-peer.js"))});
         signal(child.child, "SIGTERM");
         if (owned) await until(() => (!alive(owned.pid) ? true : undefined), "peer cleanup");
       }
+    }
+  }
+  if (process.platform === "linux") {
+    rmSync(record, { force: true });
+    rmSync(environment, { force: true });
+    const child = launch(
+      [...command, "--workspace", ".", "--port", "0", "--access", "inherit"],
+      consumer,
+      {
+        ...isolated,
+        FAKE_API_KEY: "approved-sentinel",
+        UNRELATED_TOKEN: "native-secret-sentinel",
+      },
+    );
+    try {
+      const ready = await until(() => {
+        const line = child.output.stdout.trim();
+        return line ? (JSON.parse(line) as { ready: boolean; url: string }) : undefined;
+      }, "installed inherited gateway readiness");
+      assert.equal(ready.ready, true);
+      assert.match(ready.url, /^http:\/\/127\.0\.0\.1:[1-9]\d*\/$/);
+      const snapshots = readFileSync(environment, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      assert.deepEqual(
+        snapshots.map((snapshot) => snapshot.phase),
+        ["--version", "acp"],
+      );
+      assert(snapshots.every((snapshot) => snapshot.home === temp));
+      assert(snapshots.every((snapshot) => snapshot.approved && !snapshot.clean));
+      const owned = peerRecord(record)!;
+      assert.equal(owned.cwd, realpathSync(consumer));
+      process.kill(owned.parent, "SIGTERM");
+      await until(
+        () => (!alive(owned.pid) && !alive(owned.parent) ? true : undefined),
+        "inherited gateway shutdown",
+      );
+      assert.equal(await child.exited, 0);
+      assert(existsSync(temp), "native HOME must survive shutdown");
+      assert.match(child.output.stderr, /inherited OpenCode environment and native permissions/);
+      assert.doesNotMatch(child.output.stderr, /private runtime launch lock|native-secret-sentinel/);
+      await assert.rejects(fetch(ready.url, { signal: AbortSignal.timeout(2_000) }));
+    } finally {
+      const owned = peerRecord(record);
+      if (owned && alive(owned.parent)) process.kill(owned.parent, "SIGTERM");
+      signal(child.child, "SIGTERM");
+      if (owned) await until(() => (!alive(owned.pid) ? true : undefined), "peer cleanup");
     }
   }
   assert.deepEqual(readdirSync(consumer), []);

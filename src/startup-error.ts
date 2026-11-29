@@ -7,7 +7,10 @@ const messages = {
   roleEnvironment:
     "Native role startup options require the private runtime; do not combine with acp.env or acp.agent.",
   arguments: "Invalid arguments. Use --help for the supported flags.",
-  access: "Invalid --access value: use read, edit or danger-full-access.",
+  access: "Invalid --access value: use read, edit, danger-full-access or inherit.",
+  inheritConflict:
+    "--access inherit cannot combine with --pass-env, --no-env, --policy-file, --state-dir, --agent or --system-prompt-file.",
+  inheritPlatform: "--access inherit is currently supported on Linux only.",
   enable: "Invalid --enable value: use activity, approve or resume, each at most once.",
   workspace:
     "Invalid workspace: A2A_WORKSPACE must be an absolute directory; otherwise pass --workspace <path> or start in the trusted directory.",

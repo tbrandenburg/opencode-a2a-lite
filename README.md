@@ -148,7 +148,7 @@ macOS demo results predate this change.
 ## Usage
 
 ```text
-opencode-a2a-lite [--workspace <path>] [--port <0..65535>] [--access <read|edit|danger-full-access>]
+opencode-a2a-lite [--workspace <path>] [--port <0..65535>] [--access <read|edit|danger-full-access|inherit>]
                   [--pass-env NAME]... [--no-env] [--enable <activity|approve|resume>]...
                   [--prompt-timeout <duration|unlimited>]
                   [--name NAME] [--description TEXT] [--policy-file PATH]
@@ -160,7 +160,7 @@ opencode-a2a-lite --help | --version
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--workspace`        | Trusted directory, absolute or cwd-relative. Defaults to cwd; `A2A_WORKSPACE` (absolute) is accepted, the flag wins.                                         |
 | `--port`, `A2A_PORT` | Listen port (bound to `127.0.0.1`). Default 41241; `0` requests an OS-assigned port.                                                                         |
-| `--access`           | Startup-only [access level](#access-levels): `read` (default), `edit` or `danger-full-access`.                                                               |
+| `--access`           | Startup-only [access level](#access-levels): `read` (default), `edit`, `danger-full-access` or `inherit`.                                                               |
 | `--pass-env NAME`    | Also pass a named, existing variable to OpenCode; repeat for more. Runtime, configuration, endpoint, host, proxy and injection-sensitive names are rejected. |
 | `--no-env`           | Do not pass the automatic provider keys (same as `--pass-env ""`).                                                                                           |
 | `--enable activity`  | Opt-in: also publish tool calls and reasoning as an `activity` artifact. See [below](#tool-and-reasoning-activity).                                          |
@@ -224,9 +224,35 @@ roles and session continuity without printing payloads. See [native role evidenc
 The new options were verified on Linux with Bun 1.4.4 and OpenCode 2.4.1; earlier admitted
 OpenCode versions are not claimed as verified for native role selection.
 
+### Inherit native OpenCode execution (Linux)
+
+```sh
+cd /path/to/project
+opencode-a2a-lite --access inherit
+# Optional: --prompt-timeout unlimited
+```
+
+This explicit startup-only mode uses your original environment, HOME and XDG paths,
+native configuration, credentials, agents, tools, MCP, plugins, skills and session state.
+No gateway capability policy, private runtime, or private-runtime configuration preflight
+is applied. Unlike `danger-full-access`, this does not add blanket allow rules:
+native OpenCode grants **and denials** remain authoritative. The gateway still uses
+`opencode acp`, not `opencode run`; pending ACP permission requests are rejected by
+default, or can be forwarded with the explicit `--enable approve` extension.
+The default prompt deadline and A2A session/admission/cancellation behavior remain unchanged.
+
+Do not combine inherit with `--pass-env`, `--no-env`, `--policy-file`, `--state-dir`,
+`--agent`, or `--system-prompt-file`. Set native agent/config options in OpenCode itself.
+`--enable resume` can expose native session history to clients on the port. Native
+state is shared with other OpenCode invocations; coordinate concurrent usage yourself.
+This mode is currently Linux-only. It is not a sandbox and the loopback endpoint
+is unauthenticated: every client able to reach it can exercise the authority that
+your native OpenCode configuration grants. Never expose it through a public proxy.
+The inherited environment is also used for the executable version check.
+
 ### Provider credentials
 
-CLI launches use an ephemeral private HOME and XDG directories, a PATH consisting of absolute
+Except in inherit mode, CLI launches use an ephemeral private HOME and XDG directories, a PATH consisting of absolute
 entries and `LANG=C`. Saved logins and ambient OpenCode overrides are not copied.
 These provider keys are passed automatically when set and non-empty:
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
@@ -283,7 +309,7 @@ unreadable or tag-scrubbing descendants can escape detection and reopen the runt
 If cleanup is unconfirmed, the runtime directory is retained for operator inspection.
 No process outside the owned group is signaled.
 
-Preflight rejects managed Linux `/etc/opencode`, configuration in workspace ancestors,
+Managed-runtime preflight (not used by inherit) rejects managed Linux `/etc/opencode`, configuration in workspace ancestors,
 and unexpected configuration sources; choose a trusted standalone workspace. It checks
 private paths and uses a standalone config probe before starting ACP. The private CLI
 runtime currently fails closed on macOS pending verification of managed preferences.
