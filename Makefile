@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev build run fmt fmt-check lint typecheck test check package-smoke runtime-smoke role-smoke policy-smoke launch-scenarios release doctor demo interop-test e2e e2e-tck clean
+.PHONY: help install dev build run fmt fmt-check lint typecheck test check package-smoke runtime-smoke role-smoke policy-smoke inherit-smoke launch-scenarios release doctor demo interop-test e2e e2e-tck clean
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,6 +41,9 @@ runtime-smoke: ## Check the gateway with isolated real OpenCode (no provider)
 
 role-smoke: ## Verify native role system messages with real OpenCode and a local scripted model (no provider)
 	bun scripts/role-smoke.ts
+
+inherit-smoke: ## Compare native run and A2A inherit with real OpenCode and a scripted local model
+	bun scripts/inherit-smoke.ts
 
 launch-scenarios: build ## Time startup and error ergonomics with real OpenCode (no provider, Linux)
 	bun scripts/launch-scenarios.ts

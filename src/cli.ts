@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 import manifest from "../package.json" with { type: "json" };
 import { parseOptions, PROVIDER_ENV } from "./cli-options.js";
-import { reportStartupError } from "./startup-error.js";
+import { reportStartupError, StartupError } from "./startup-error.js";
 
 async function main() {
   const options = parseOptions(process.argv.slice(2), process.env);
   if (options.action === "help") {
     console.log(`Usage: opencode-a2a-lite [--workspace <path>] [--port <0..65535>]
-                         [--access <read|edit|danger-full-access>]
+                         [--access <read|edit|danger-full-access|inherit>]
                          [--name NAME] [--description TEXT] [--policy-file PATH]
                          [--agent NAME | --system-prompt-file PATH]
                          [--pass-env NAME]... [--no-env] [--enable <activity|approve|resume>]...
@@ -31,12 +31,16 @@ The private CLI runtime currently fails closed on macOS.
                       Mutually exclusive with --agent; neither permits --enable resume.
                       Card identity is metadata, not model instructions; task text stays unchanged.
                       Slash-prefixed tasks are rejected with explicit roles (native commands can switch agents).
-  --access <read|edit|danger-full-access>
+  --access <read|edit|danger-full-access|inherit>
                       Startup-only capability level, never request-scoped. read (default) reads and
                       searches; edit also edits project files; neither runs shell, web tools, MCP,
                       plugins, skills or subagents by default; exact operator exceptions only via
                       --policy-file. danger-full-access auto-approves shell, edits and
                       web tools with host-user authority and passes no provider keys unless named.
+                      inherit uses the original environment, native config, auth, permissions
+                      and state, without gateway policy or private runtime (Linux only).
+                      Incompatible with --pass-env, --no-env, --policy-file, --state-dir,
+                      --agent and --system-prompt-file. No implicit ACP approvals.
                       There is no OS isolation at any level.
   --pass-env NAME     Also pass this variable to OpenCode; repeat as needed. Provider keys
                       (${PROVIDER_ENV.join(", ")})
@@ -60,7 +64,7 @@ The private CLI runtime currently fails closed on macOS.
   --version, -v       Print package version without starting OpenCode.
 
 Advanced (--state-dir, A2A_TAGS, identity and policy details): docs/operator-policy-state.md.
-Private ephemeral HOME/XDG does not use saved logins. Workspace configuration, instructions,
+Except with inherit, private ephemeral HOME/XDG does not use saved logins. Workspace configuration, instructions,
 tools, plugins and MCP are trusted. This is not a sandbox.
 Never expose through a public proxy. Use the separate official a2a CLI as client.`);
     return;
@@ -69,6 +73,8 @@ Never expose through a public proxy. Use the separate official a2a CLI as client
     console.log(manifest.version);
     return;
   }
+  if (options.server.acp?.env && process.platform !== "linux")
+    throw new StartupError("inheritPlatform");
   const { launchGateway } = await import("./server.js");
   await launchGateway(options.server);
 }

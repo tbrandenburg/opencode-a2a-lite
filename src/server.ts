@@ -394,6 +394,11 @@ export async function launchGateway(options: ServerOptions) {
           "persistent private state · approvals, accounts and automations cleared each launch · session history kept",
         );
     }
+    if (!runtime && options.acp?.env)
+      status(
+        "WARNING",
+        "inherited OpenCode environment and native permissions · no gateway policy or OS isolation · unauthenticated loopback",
+      );
     status(
       "starting",
       "gateway · starting ACP and checking any requested native role before HTTP readiness",

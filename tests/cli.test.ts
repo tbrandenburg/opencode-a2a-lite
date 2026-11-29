@@ -240,3 +240,63 @@ test("discussion flags resolve against the invoking directory, not the workspace
     },
   });
 });
+
+test("inherit uses the complete supplied environment without a private policy", () => {
+  const env = {
+    HOME: "/native-home",
+    XDG_CONFIG_HOME: "/native-config",
+    OPENCODE_CONFIG_CONTENT: "native override",
+    OPENAI_API_KEY: "synthetic",
+    CUSTOM_TOKEN: "sentinel",
+    A2A_PORT: "0",
+  };
+  const options = parseOptions(
+    [
+      "--access",
+      "inherit",
+      "--prompt-timeout",
+      "unlimited",
+      "--enable",
+      "approve",
+      "--enable",
+      "resume",
+    ],
+    env,
+    "/native-workspace",
+  );
+  expect(options).toEqual({
+    action: "run",
+    server: {
+      workspace: "/native-workspace",
+      port: 0,
+      acp: { env, promptTimeoutMs: null },
+      executor: { permissions: "ask", resume: true },
+    },
+  });
+  if (options.action !== "run") throw new Error("expected run");
+  expect(options.server.acp?.env).not.toBe(env);
+  expect(parseOptions(["--access", "inherit"], env, "/native-workspace")).toEqual({
+    action: "run",
+    server: { workspace: "/native-workspace", port: 0, acp: { env } },
+  });
+  expect(parseOptions([], env, "/native-workspace")).toEqual({
+    action: "run",
+    server: { workspace: "/native-workspace", port: 0, passEnv: ["OPENAI_API_KEY"] },
+  });
+});
+
+test("inherit rejects conflicting private runtime options, including empty pass-env", () => {
+  for (const flags of [
+    ["--pass-env", ""],
+    ["--pass-env", "MISSING"],
+    ["--no-env"],
+    ["--policy-file", "policy.json"],
+    ["--state-dir", "/state"],
+    ["--agent", "build"],
+    ["--system-prompt-file", "role.md"],
+  ]) {
+    expect(() => accepted(["--access", "inherit", ...flags])).toThrow(
+      "--access inherit cannot combine",
+    );
+  }
+});

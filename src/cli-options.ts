@@ -23,7 +23,7 @@ const ACCESS = { read: "read-only", edit: "edit", "danger-full-access": "full-ac
 const EXTRAS = ["activity", "approve", "resume"] as const;
 
 const REPLACED: Record<string, string> = {
-  "--policy": "--policy was replaced by --access (read|edit|danger-full-access)",
+  "--policy": "--policy was replaced by --access (read|edit|danger-full-access|inherit)",
   "--dangerously-skip-permissions":
     "--dangerously-skip-permissions was removed; --access danger-full-access is the acknowledgement",
   "--permissions": "--permissions was replaced by --enable approve",
@@ -54,6 +54,27 @@ export function parseOptions(
   });
   const access = parseAccess(flags.get("--access")?.[0]);
   const extras = parseEnable(flags.get("--enable") ?? []);
+  if (access === "inherit") {
+    const incompatible = [
+      "--pass-env",
+      "--no-env",
+      "--policy-file",
+      "--state-dir",
+      "--agent",
+      "--system-prompt-file",
+    ];
+    if (incompatible.some((flag) => flags.has(flag))) throw new StartupError("inheritConflict");
+    return {
+      action: "run",
+      server: {
+        workspace,
+        port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
+        acp: { ...promptOptions(flags).acp, env: { ...env } },
+        ...executorOptions(extras),
+        ...(identity === undefined ? {} : { identity }),
+      },
+    };
+  }
   const agent = flags.get("--agent")?.[0];
   const promptFile = flags.get("--system-prompt-file")?.[0];
   validateRoleOptions(agent, promptFile, extras.includes("resume"));
@@ -89,7 +110,8 @@ export function parseOptions(
 
 function parseAccess(value: string | undefined) {
   if (value === undefined) return "read";
-  if (value === "read" || value === "edit" || value === "danger-full-access") return value;
+  if (value === "read" || value === "edit" || value === "danger-full-access" || value === "inherit")
+    return value;
   throw new StartupError("access");
 }
 
