@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  inheritedRole,
   loadNativeRole,
   MAX_SYSTEM_PROMPT_BYTES,
   rejectRoleCollision,
@@ -172,4 +173,63 @@ test("library launch refuses role/environment ambiguity before touching runtime 
       executor: { resume: true },
     }),
   ).rejects.toThrow("resume");
+});
+
+test("inherited standalone overlays are isolated and preserve native settings and references", () => {
+  const config = String.raw`{
+    // Keep this source and its substitutions intact.
+    "model": "native/model",
+    "default_agent": "ordinary",
+    "agents": {"ordinary": {"system": "\u007benv:LITERAL}"}},
+    "permissions": [{"action": "shell", "resource": "*", "effect": "deny"}],
+    "mcp": {"fx": {"type": "remote", "url": "{env:MCP_URL}"}},
+  }`;
+  const env = {
+    HOME: "/native",
+    XDG_CONFIG_HOME: "/native-config",
+    XDG_DATA_HOME: "/native-data",
+    CUSTOM_TOKEN: "synthetic",
+    OPENCODE_CONFIG: "/native/config.jsonc",
+    OPENCODE_CONFIG_CONTENT: config,
+  };
+  const prompts = ["role A {env:CUSTOM_TOKEN}", "role B {file:/private}"];
+  const launches = prompts.map((system) => inheritedRole(env, { id: STANDALONE_AGENT, system }));
+  expect(launches[0]!.role.id).not.toBe(launches[1]!.role.id);
+  for (const [index, launch] of launches.entries()) {
+    const { OPENCODE_CONFIG_CONTENT: content, ...native } = launch.env;
+    const original: NodeJS.ProcessEnv = { ...env };
+    delete original.OPENCODE_CONFIG_CONTENT;
+    expect(native).toEqual(original);
+    const parsed = Bun.JSONC.parse(content) as { agents: Record<string, unknown> };
+    expect(parsed.agents[launch.role.id]).toEqual({
+      mode: "primary",
+      hidden: false,
+      system: prompts[index],
+    });
+    expect(parsed.agents[launches[1 - index]!.role.id]).toBeUndefined();
+    delete parsed.agents[launch.role.id];
+    expect(Bun.JSONC.parse(config)).toEqual(parsed);
+    expect(content).toContain(String.raw`\u007benv:LITERAL}`);
+    expect(content).not.toContain(prompts[index]!);
+  }
+  expect(env.OPENCODE_CONFIG_CONTENT).toBe(config);
+});
+
+test("inherited overlays accept empty maps and reject malformed input without diagnostics", () => {
+  const role = { id: STANDALONE_AGENT, system: "synthetic role" };
+  for (const content of [undefined, "{}", '{ "agents": {} }', '{"nested":{"agents":{}}}']) {
+    const launch = inheritedRole({ OPENCODE_CONFIG_CONTENT: content }, role);
+    const result = Bun.JSONC.parse(launch.env.OPENCODE_CONFIG_CONTENT) as {
+      agents: Record<string, unknown>;
+    };
+    expect(result.agents[launch.role.id]).toEqual({
+      mode: "primary",
+      hidden: false,
+      system: role.system,
+    });
+  }
+  for (const content of ["secret malformed", "[]", '{"agents":false}'])
+    expect(() => inheritedRole({ OPENCODE_CONFIG_CONTENT: content }, role)).toThrow(
+      "Inherited native role configuration rejected",
+    );
 });

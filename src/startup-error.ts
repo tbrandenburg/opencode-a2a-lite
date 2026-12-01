@@ -5,11 +5,13 @@ const messages = {
   systemPromptFile:
     "--system-prompt-file rejected: use a readable regular file with nonempty, valid UTF-8 text, no NUL bytes and at most 65536 bytes.",
   roleEnvironment:
-    "Native role startup options require the private runtime; do not combine with acp.env or acp.agent.",
+    "Named native roles require the private runtime; do not combine startup role options with acp.agent.",
   arguments: "Invalid arguments. Use --help for the supported flags.",
   access: "Invalid --access value: use read, edit, danger-full-access or inherit.",
   inheritConflict:
-    "--access inherit cannot combine with --pass-env, --no-env, --policy-file, --state-dir, --agent or --system-prompt-file.",
+    "--access inherit cannot combine with --pass-env, --no-env, --policy-file, --state-dir or --agent.",
+  inheritRoleConfig:
+    "Inherited native role configuration rejected; review OPENCODE_CONFIG_CONTENT.",
   inheritPlatform: "--access inherit is currently supported on Linux only.",
   enable: "Invalid --enable value: use activity, approve or resume, each at most once.",
   workspace:

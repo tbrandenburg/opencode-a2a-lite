@@ -27,7 +27,7 @@ import { ProbeCleanupError, resolveOpenCode, verifyRuntime } from "./runtime-pro
 import { removeUnusedRuntime } from "./runtime-processes.js";
 import { exceptionNames, loadPolicyFile } from "./policy-file.js";
 import { acquireState } from "./state-dir.js";
-import { loadNativeRole, validateRoleOptions } from "./native-role.js";
+import { inheritedRole, loadNativeRole, validateRoleOptions } from "./native-role.js";
 import {
   FULL_ACCESS_WARNING,
   policySummary,
@@ -247,10 +247,13 @@ export async function launchGateway(options: ServerOptions) {
   validateRoleOptions(options.agent, options.systemPromptFile, options.executor?.resume);
   if (
     (options.agent !== undefined || options.systemPromptFile !== undefined) &&
-    (options.acp?.env || options.acp?.agent !== undefined)
+    (options.acp?.agent !== undefined || (options.acp?.env && options.agent !== undefined))
   )
     throw new StartupError("roleEnvironment");
   const role = loadNativeRole(options.agent, options.systemPromptFile);
+  if (role && options.acp?.env && process.platform !== "linux")
+    throw new StartupError("inheritPlatform");
+  const inherited = role && options.acp?.env ? inheritedRole(options.acp.env, role) : undefined;
   if (options.acp?.env && options.passEnv?.length) throw new StartupError("passEnvConflict");
   if (options.acp?.env && options.policy) throw new StartupError("policyConflict");
   const policy = options.policy ?? "read-only";
@@ -303,7 +306,16 @@ export async function launchGateway(options: ServerOptions) {
               ...(role ? { agent: role.id } : {}),
             },
           }
-        : {}),
+        : inherited
+          ? {
+              acp: {
+                ...options.acp,
+                env: inherited.env,
+                versionEnv: options.acp?.versionEnv ?? options.acp!.env!,
+                agent: inherited.role.id,
+              },
+            }
+          : {}),
     });
   } catch (error) {
     runtime?.remove();

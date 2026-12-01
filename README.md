@@ -242,7 +242,10 @@ default, or can be forwarded with the explicit `--enable approve` extension.
 The default prompt deadline and A2A session/admission/cancellation behavior remain unchanged.
 
 Do not combine inherit with `--pass-env`, `--no-env`, `--policy-file`, `--state-dir`,
-`--agent`, or `--system-prompt-file`. Set native agent/config options in OpenCode itself.
+or `--agent`. To select a standalone native role, add `--system-prompt-file PATH`.
+The role is process-local, preserves native global permissions and does not change the default
+agent or persistent configuration. Explicit roles cannot combine with `--enable resume`.
+See [native roles](docs/native-roles.md#inherited-standalone-roles-issue-117) for the smoke test.
 `--enable resume` can expose native session history to clients on the port. Native
 state is shared with other OpenCode invocations; coordinate concurrent usage yourself.
 This mode is currently Linux-only. It is not a sandbox and the loopback endpoint
