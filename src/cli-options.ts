@@ -55,19 +55,15 @@ export function parseOptions(
   const access = parseAccess(flags.get("--access")?.[0]);
   const extras = parseEnable(flags.get("--enable") ?? []);
   if (access === "inherit") {
-    const incompatible = [
-      "--pass-env",
-      "--no-env",
-      "--policy-file",
-      "--state-dir",
-      "--agent",
-      "--system-prompt-file",
-    ];
+    const incompatible = ["--pass-env", "--no-env", "--policy-file", "--state-dir", "--agent"];
     if (incompatible.some((flag) => flags.has(flag))) throw new StartupError("inheritConflict");
+    const promptFile = flags.get("--system-prompt-file")?.[0];
+    validateRoleOptions(undefined, promptFile, extras.includes("resume"));
     return {
       action: "run",
       server: {
         workspace,
+        ...(promptFile === undefined ? {} : { systemPromptFile: resolve(cwd, promptFile) }),
         port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
         acp: { ...promptOptions(flags).acp, env: { ...env } },
         ...executorOptions(extras),

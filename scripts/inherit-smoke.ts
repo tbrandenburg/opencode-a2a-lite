@@ -17,6 +17,175 @@ const shell = join(fixture.cwd, "shell.txt");
 const mcp = join(fixture.cwd, "MCP");
 mkdirSync(global, { recursive: true });
 
+
+async function standaloneRoles() {
+  const requests: unknown[] = [];
+  const model = scriptedModel(
+    [
+      { name: "fx_ping", args: {} },
+      { name: "shell", args: { command: "touch shell.txt" } },
+    ],
+    (body) => requests.push(body),
+  );
+  const env = {
+    ...fixture.env,
+    INHERIT_SENTINEL: secret,
+    OPENCODE_CONFIG_CONTENT: '{"agents": {"inline-fixture":{"mode":"subagent"}}}',
+  };
+  const roles = [
+    "Synthetic orchestrator {env:INHERIT_SENTINEL}",
+    "Synthetic developer {file:missing-fixture}",
+  ];
+  const tasks = ["Orchestrator task.", "Developer task.", "Ordinary native task."];
+  const permissions = [
+    { action: "*", resource: "*", effect: "allow" },
+    { action: "shell", resource: "*", effect: "deny" },
+  ];
+  const config = JSON.stringify({
+    model: "mock/m",
+    default_agent: "inherit-fixture",
+    providers: {
+      mock: {
+        package: "@opencode/ai/providers/openai-compatible",
+        settings: { baseURL: model.url + "/v1", apiKey: "synthetic" },
+        models: { m: {} },
+      },
+    },
+    permissions,
+    agents: { "inherit-fixture": { mode: "primary", system: role, permissions } },
+    mcp: {
+      fx: {
+        type: "local",
+        command: [process.execPath, resolve("tests/fixtures/mcp-fixture.ts"), mcp],
+      },
+    },
+    snapshots: false,
+    warming: false,
+  });
+  const gateways: ReturnType<typeof launch>[] = [];
+  const urls: string[] = [];
+  try {
+    writeFileSync(join(global, "opencode.json"), config);
+    writeFileSync(join(fixture.cwd, "opencode.json"), "{}");
+    rmSync(shell, { force: true });
+    rmSync(mcp + ".ping", { force: true });
+    for (const [index, system] of roles.entries()) {
+      const file = join(fixture.root, "role-" + index + ".md");
+      writeFileSync(file, system);
+      const gateway = launch(
+        [
+          process.execPath,
+          resolve("src/cli.ts"),
+          "--access",
+          "inherit",
+          "--system-prompt-file",
+          file,
+          "--port",
+          "0",
+        ],
+        fixture.cwd,
+        env,
+      );
+      gateways.push(gateway);
+      const ready = await until(() => {
+        const line = gateway.output.stdout.split("\n").find((line) => line.startsWith('{"ready":true'));
+        return line ? (JSON.parse(line) as { ready: boolean; url: string }) : undefined;
+      }, "standalone inherit readiness");
+      assert.equal(ready.ready, true);
+      urls.push(ready.url);
+      const card = await fetch(new URL(".well-known/agent-card.json", ready.url), {
+        signal: AbortSignal.timeout(5_000),
+      });
+      assert.equal(card.status, 200);
+      const body = await card.text();
+      assert(![...roles, secret].some((value) => body.includes(value)), "role leaked in card");
+    }
+    assert.equal(new Set(urls).size, 2);
+    assert.equal(requests.length, 0, "readiness made an inference request");
+    await Promise.all(
+      urls.map(async (url, index) => {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "A2A-Version": "1.0" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: crypto.randomUUID(),
+            method: "SendMessage",
+            params: {
+              message: {
+                messageId: crypto.randomUUID(),
+                role: "ROLE_USER",
+                parts: [{ text: tasks[index] }],
+              },
+              configuration: { returnImmediately: false },
+            },
+          }),
+          signal: AbortSignal.timeout(35_000),
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.equal(body.result?.task?.status?.state, "TASK_STATE_COMPLETED");
+      }),
+    );
+    assert.equal(readFileSync(mcp + ".ping", "utf8"), "called");
+    assert(!existsSync(shell), "native shell denial was lost");
+  } finally {
+    for (const gateway of gateways) signal(gateway.child, "SIGTERM");
+    try {
+      for (const gateway of gateways) {
+        assert.equal(await gateway.exited, 0, "standalone inherit shutdown failed");
+        assert(
+          ![...roles, secret].some((value) =>
+            (gateway.output.stdout + gateway.output.stderr).includes(value),
+          ),
+          "role or credential leaked in gateway output",
+        );
+      }
+      // A regular native invocation with the same original environment must still
+      // use the configured default agent, not either standalone role.
+      const native = Bun.spawn(
+        [fixture.executable, "--standalone", "run", "--format", "json", tasks[2]!],
+        {
+          cwd: fixture.cwd,
+          env,
+          stdout: "ignore",
+          stderr: "ignore",
+          timeout: 90_000,
+          killSignal: "SIGKILL",
+        },
+      );
+      await native.exited;
+      const calls = requests as { messages?: { role: string; content: unknown }[] }[];
+      for (const [index, task] of tasks.entries()) {
+        const matching = calls.filter((body) => {
+          const user = body.messages?.filter((message) => message.role === "user").at(-1);
+          return (
+            user?.content === task ||
+            JSON.stringify(user?.content) === JSON.stringify([{ type: "text", text: task }])
+          );
+        });
+        assert(matching.length >= 3, "missing unchanged task/tool calls");
+        const expected = [...roles, role][index]!;
+        for (const call of matching) {
+          const systems = JSON.stringify(call.messages?.filter((message) => message.role === "system"));
+          assert(systems.includes(expected), "wrong native system prompt");
+          assert(
+            [...roles, role].filter((value) => value !== expected).every((value) => !systems.includes(value)),
+            "standalone roles crossed process boundary",
+          );
+          assert(!systems.includes(secret), "prompt reference expanded unexpectedly");
+        }
+      }
+      assert(!existsSync(shell), "native shell denial was lost");
+      assert.equal(readFileSync(join(global, "opencode.json"), "utf8"), config);
+      assert.equal(readFileSync(join(fixture.cwd, "opencode.json"), "utf8"), "{}");
+    } finally {
+      model.stop();
+    }
+  }
+  console.log(JSON.stringify({ inheritStandaloneRoles: true, unchangedUser: true, nativePermissions: true }));
+}
+
 try {
   for (const effect of ["allow", "deny", "ask"] as const) {
     for (const transport of ["run", "a2a"] as const) {
@@ -159,6 +328,7 @@ try {
       }
     }
   }
+  await standaloneRoles();
   console.log(JSON.stringify({ inheritParity: true }));
 } finally {
   await cleanup(fixture.root);

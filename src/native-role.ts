@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { StartupError } from "./startup-error.js";
@@ -93,5 +94,73 @@ export function rejectRoleCollision(output: string, role: NativeRole, privatePat
     if (source.type === "directory" && typeof source.path === "string")
       rejectMarkdownCollision(source.path, role.id);
     if (definesRole(source.info, role.id)) throw new StartupError("role");
+  }
+}
+
+// OpenCode V2 loads inline config above project config, in the same workspace.
+// Insert into the original JSONC rather than reserializing it: native {env:...}
+// and {file:...} references (including escaped literals) must keep their meaning.
+function withInlineAgent(content: string, id: string, system: string) {
+  const config: unknown = Bun.JSONC.parse(content);
+  if (!record(config)) throw new StartupError("inheritRoleConfig");
+  const agents = config.agents;
+  if (agents !== undefined && !record(agents)) throw new StartupError("inheritRoleConfig");
+  if (record(agents) && Object.hasOwn(agents, id)) throw new StartupError("role");
+  const tokens = [
+    ...content.matchAll(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}[\]:,]|[^\s{}[\]:,"/]+/g),
+  ].filter((token) => !token[0].startsWith("/"));
+  let opening = 0;
+  let depth = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (
+      depth === 1 &&
+      token[0].startsWith('"') &&
+      tokens[index + 1]?.[0] === ":" &&
+      JSON.parse(token[0]) === "agents"
+    )
+      opening = index + 2;
+    if (token[0] === "{" || token[0] === "[") depth++;
+    if (token[0] === "}" || token[0] === "]") depth--;
+  }
+  const token = tokens[opening];
+  if (token?.[0] !== "{" || (agents !== undefined && opening === 0))
+    throw new StartupError("inheritRoleConfig");
+  // OpenCode expands config references before parsing JSON. Escape the opening
+  // brace of any reference in the prompt so it stays literal (never reads secrets).
+  const definition = JSON.stringify({ mode: "primary", hidden: false, system }).replace(
+    /\{(?=(?:env|file):)/g,
+    "\\u007b",
+  );
+  const entry = JSON.stringify(id) + ":" + definition;
+  const addition = opening === 0 ? '"agents":{' + entry + "}" : entry;
+  const offset = token.index! + 1;
+  const result =
+    content.slice(0, offset) +
+    addition +
+    (tokens[opening + 1]?.[0] === "}" ? "" : ",") +
+    content.slice(offset);
+  // Catch unexpected syntax before launching the peer.
+  Bun.JSONC.parse(result);
+  return result;
+}
+
+export function inheritedRole(source: NodeJS.ProcessEnv, role: NativeRole) {
+  if (role.system === undefined) throw new StartupError("role");
+  // Distinct IDs ensure the ACP mode acknowledgement belongs to this launch,
+  // not a pre-existing workspace agent. Never change the native default_agent.
+  const selected = { ...role, id: "a2a-standalone-" + randomBytes(16).toString("hex") };
+  try {
+    const content = withInlineAgent(
+      source.OPENCODE_CONFIG_CONTENT || "{}",
+      selected.id,
+      role.system,
+    );
+    return {
+      role: selected,
+      env: { ...source, OPENCODE_CONFIG_CONTENT: content },
+    };
+  } catch {
+    // Parse errors may include source text or credentials; never propagate them.
+    throw new StartupError("inheritRoleConfig");
   }
 }

@@ -293,10 +293,30 @@ test("inherit rejects conflicting private runtime options, including empty pass-
     ["--policy-file", "policy.json"],
     ["--state-dir", "/state"],
     ["--agent", "build"],
-    ["--system-prompt-file", "role.md"],
   ]) {
     expect(() => accepted(["--access", "inherit", ...flags])).toThrow(
       "--access inherit cannot combine",
     );
   }
+});
+
+test("inherit accepts a cwd-relative standalone prompt, but not resume or named agents", () => {
+  const env = { HOME: "/native", OPENCODE_CONFIG_CONTENT: "{}" };
+  expect(
+    parseOptions(["--access", "inherit", "--system-prompt-file", "role.md"], env, "/here"),
+  ).toEqual({
+    action: "run",
+    server: {
+      workspace: "/here",
+      port: 41241,
+      systemPromptFile: "/here/role.md",
+      acp: { env },
+    },
+  });
+  expect(() =>
+    parseOptions(
+      ["--access", "inherit", "--system-prompt-file", "role.md", "--enable", "resume"],
+      env,
+    ),
+  ).toThrow("resume");
 });

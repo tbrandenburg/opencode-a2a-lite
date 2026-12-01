@@ -40,7 +40,8 @@ The private CLI runtime currently fails closed on macOS.
                       inherit uses the original environment, native config, auth, permissions
                       and state, without gateway policy or private runtime (Linux only).
                       Incompatible with --pass-env, --no-env, --policy-file, --state-dir,
-                      --agent and --system-prompt-file. No implicit ACP approvals.
+                      and --agent. --system-prompt-file selects a process-local native role.
+                      No implicit ACP approvals.
                       There is no OS isolation at any level.
   --pass-env NAME     Also pass this variable to OpenCode; repeat as needed. Provider keys
                       (${PROVIDER_ENV.join(", ")})

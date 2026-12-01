@@ -5,8 +5,9 @@ Issue [#110](https://github.com/tbrandenburg/opencode-a2a-lite/issues/110).
 The gateway uses native V2 agent configuration (`agents.<id>.system`) and ACP
 `session/set_config_option` with `configId: "mode"`. It never concatenates role instructions
 into A2A task text. Role IDs and prompts are not Agent Card extensions or request options.
-The standalone agent exists only in the gateway's private runtime, using the same policy
-and credential restrictions as a launch without a role.
+In managed mode the standalone agent exists only in the gateway's private runtime, using the same
+policy and credential restrictions as a launch without a role. In inherit mode it is a separate
+process-local native agent (see below).
 
 References consulted before implementation:
 
@@ -84,3 +85,46 @@ side effects and no shell/edit side effects. Existing prepared-agent and absolut
 remain. The earlier evidence above predates this extension; the new smoke must be run on the
 pinned Linux runtime before claiming acceptance. The independent Agentiplex discussion live
 run is a separate acceptance step.
+
+## Inherited standalone roles (issue #117)
+
+Linux only. Start two gateways from the same trusted workspace without altering
+your OpenCode configuration:
+
+```sh
+opencode-a2a-lite --access inherit --name orchestrator --workspace . \
+  --port 8001 --system-prompt-file orchestrator.md
+opencode-a2a-lite --access inherit --name developer --workspace . \
+  --port 8002 --system-prompt-file developer.md
+```
+
+Each launch adds a randomly named visible primary agent to its own child
+`OPENCODE_CONFIG_CONTENT`. Existing valid JSONC content is retained, including
+native references and other agent definitions. The overlay supplies only the
+role's system prompt and mode, not a model, permissions, policy or default agent.
+It uses native global permissions and defaults for new agents; rules configured
+only on a different named agent are not copied. HOME/XDG, saved authentication,
+provider/model configuration, tools, plugins, skills and MCP discovery remain native.
+As with ordinary inherit mode, the native state is shared and the workspace and
+local configuration must be trusted. The overlay exists in child process
+environments (visible to the host user), not on disk or in the Agent Card.
+Malformed inline JSONC and rejected ACP mode selections fail startup; no work is
+accepted until the actual ACP session acknowledges its selected mode. Existing
+slash-command and resume restrictions apply. Named `--agent` remains managed-only.
+
+### Authenticated-provider smoke (operator-run)
+
+1. In your existing trusted workspace, confirm ordinary OpenCode can use the
+   desired saved login and configured model (for example
+   `github-copilot/claude-sonnet-5.5`). Do not export or print credentials.
+2. Create two non-sensitive prompt files with distinct instructions, e.g.
+   “Reply with ORCHESTRATOR” and “Reply with DEVELOPER”. Launch the two gateways
+   above in separate terminals. Confirm both report readiness.
+3. Send the same user task, e.g. `a2a send -a http://127.0.0.1:8001/ "State your role." --stream`
+   and repeat for port 8002. Check the distinct replies, and confirm the configured
+   provider works without extra credential passthrough. Check a harmless tool
+   governed by your existing permissions if appropriate.
+4. Stop only these gateways with Ctrl-C. Verify ordinary OpenCode still uses
+   its previous default agent and configuration.
+
+This live smoke is separate from the provider-free `make inherit-smoke` regression.
