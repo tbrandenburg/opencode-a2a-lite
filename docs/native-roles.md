@@ -128,3 +128,40 @@ slash-command and resume restrictions apply. Named `--agent` remains managed-onl
    its previous default agent and configuration.
 
 This live smoke is separate from the provider-free `make inherit-smoke` regression.
+
+## Startup and bridge loss (issues #119 and #120)
+
+A well-formed ACP mode catalog that omits an inherited injected role permits at
+most three fresh ACP initialization attempts, with capped startup waits and
+backoff. Each uses the identical environment and role ID; the previous owned
+process must be cleaned up before the next attempt. An omitted role is not proof
+of a collision: OpenCode may have dropped inline configuration under host load.
+Malformed configuration, rejected selection and mismatched acknowledgement are
+not retried. No task is admitted or replayed, and there is no fallback role,
+model or access level.
+
+The following pure OpenCode reproducer was reported on a heavily loaded two-core
+Linux host with OpenCode 2.4.2 (issue #119). Run only in a disposable, trusted
+workspace with isolated HOME/XDG directories and appropriate authentication.
+Inspect individual process outputs and repeat at idle and under load; the
+upstream cause and general failure rate are not established.
+
+```bash
+export OPENCODE_CONFIG_CONTENT='{"agents":{"zz-probe":{"mode":"primary","hidden":false,"system":"hi"}}}'
+for i in 1 2 3 4; do opencode --standalone debug agents > "o_$i" & done
+wait
+grep -l zz-probe o_*
+```
+
+A permanently failed ACP bridge retires its gateway: new HTTP requests (including
+Agent Card discovery) are rejected during the existing bounded shutdown drain,
+then the listener closes. The foreground CLI exits nonzero after owned cleanup.
+An already admitted request can receive its failed terminal state and available
+partial output during the drain; an asynchronous client may lose access to the
+task record. Interrupted work may have side effects: inspect its outcome before
+submitting any new work. No transparent replay or replacement ACP process occurs
+after admission. An external supervisor may restart the foreground CLI.
+
+Agent Card reachability is not a guarantee of provider inference or MCP tool
+usability. Fresh card probes fail when the gateway retires; discovery semantics
+are otherwise unchanged.

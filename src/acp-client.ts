@@ -496,5 +496,14 @@ export function createAcpBridge(options: AcpBridgeOptions) {
     return closing;
   }
 
-  return { start, newSession, resumeSession, loadSession, prompt, cancel, close };
+  return {
+    start,
+    newSession,
+    resumeSession,
+    loadSession,
+    prompt,
+    cancel,
+    close,
+    failureSignal: failure.signal,
+  };
 }

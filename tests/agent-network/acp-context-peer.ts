@@ -32,7 +32,8 @@ agent.onRequest(acp.methods.agent.session.prompt, async (request) => {
   const part = request.params.prompt[0];
   if (part?.type !== "text") throw new Error("Expected text");
   audit({ event: "prompt", sessionId, turn, command: part.text });
-  if (part.text === "fail") throw acp.RequestError.authRequired();
+  // A nonfatal unsuccessful turn invalidates the context without retiring the peer.
+  if (part.text === "fail") return { stopReason: "refusal" };
   const output = `${sessionId}:${turn}:${part.text}`;
   await request.client.notify(acp.methods.client.session.update, {
     sessionId,

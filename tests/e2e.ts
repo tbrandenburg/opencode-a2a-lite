@@ -204,16 +204,11 @@ async function main() {
         const child = acp[0];
         assert(child);
         process.kill(child.pid, "SIGKILL");
-        const failed = await waitFor(workspace, gateway.url, dying.id, false);
-        assert.equal(failed.status?.state, TaskState.TASK_STATE_FAILED);
-        assert.equal(failed.id, dying.id);
-        const retry = await cli(workspace, gateway.url, [
-          "send",
-          "--context-id",
-          dying.contextId,
-          "Do not resend",
-        ]);
-        rejected(retry, /Unknown or expired context/);
+        // The gateway now retires on permanent bridge loss. Async clients may lose
+        // access to the terminal snapshot; never resend an interrupted task.
+        await gateway.close();
+        assert.equal(gateway.child.exitCode, 1);
+        await assert.rejects(fetch(gateway.url, { signal: AbortSignal.timeout(2_000) }));
         assert.equal(
           processes(workspace.root).filter(
             (item) => item.parent === gateway.child.pid && item.args.includes("acp"),
@@ -222,9 +217,9 @@ async function main() {
         );
         pass(stage, {
           actualManagedChildKilled: true,
-          failed: true,
+          gatewayRetired: true,
           replacementChildren: 0,
-          contextInvalidated: true,
+          interruptedOutcomeUncertain: true,
         });
         stage = "E2E11";
         await gateway.close();

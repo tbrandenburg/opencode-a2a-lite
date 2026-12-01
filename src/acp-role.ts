@@ -1,6 +1,14 @@
 import * as acp from "@agentclientprotocol/sdk";
 import { StartupError } from "./startup-error.js";
 
+// A well-formed mode catalog omitting the expected choice is distinct from a
+// rejected selection or malformed catalog. Only inherited startup may retry it.
+export class MissingNativeRoleError extends StartupError {
+  constructor() {
+    super("role");
+  }
+}
+
 export function verifyMode(
   options: acp.SessionConfigOption[] | null | undefined,
   agent: string,
@@ -11,11 +19,11 @@ export function verifyMode(
   const mode = modes[0]!;
   if (mode.type !== "select") throw new StartupError("role");
   const choices = mode.options.flatMap((option) => ("group" in option ? option.options : [option]));
-  if (
-    !choices.some((option) => option.value === agent) ||
-    (selected && mode.currentValue !== agent)
-  )
+  if (!choices.some((option) => option.value === agent)) {
+    if (!selected) throw new MissingNativeRoleError();
     throw new StartupError("role");
+  }
+  if (selected && mode.currentValue !== agent) throw new StartupError("role");
 }
 
 export async function selectNativeRole(

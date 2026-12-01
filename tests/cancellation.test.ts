@@ -140,7 +140,7 @@ test("C10 HTTP cancellation of a terminal task cannot affect the next active tur
   }
 });
 
-test("HTTP deadline persists failure after acknowledged ACP stop", async () => {
+test("HTTP deadline reports failure and retires after acknowledged ACP stop", async () => {
   const gateway = createGateway({
     workspace: process.cwd(),
     port: 0,
@@ -158,16 +158,14 @@ test("HTTP deadline persists failure after acknowledged ACP stop", async () => {
   try {
     const ready = await gateway.start();
     const first = await stream(ready.url);
-    expect(await first.ended).toContain("TASK_STATE_FAILED");
-    const stored = await (await rpc(ready.url, "GetTask", { id: first.task.id })).json();
-    expect(stored.result.status.state).toBe("TASK_STATE_FAILED");
-    expect(stored.result.status.message.parts[0].text).toBe("ACP prompt timed out");
-    expect(stored.result.artifacts[0].parts.map((part: { text: string }) => part.text)).toEqual([
-      "ready",
-      "late-before-stop",
-      "late-cancelled",
-      "",
-    ]);
+    const wire = await first.ended;
+    expect(wire).toContain("TASK_STATE_FAILED");
+    expect(wire).toContain("ACP prompt timed out");
+    expect(wire).toContain("late-before-stop");
+    expect(wire).toContain("late-cancelled");
+    await gateway.failed;
+    await gateway.close();
+    await expect(fetch(ready.url)).rejects.toThrow();
   } finally {
     await gateway.close();
   }

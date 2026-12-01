@@ -1,5 +1,6 @@
 import { Readable, Writable } from "node:stream";
 import { spawn } from "node:child_process";
+import { appendFileSync, existsSync } from "node:fs";
 import type { AgentContext, PermissionOption } from "@agentclientprotocol/sdk";
 import { slowInitializationMs } from "./acp-test-timeouts.js";
 
@@ -20,6 +21,10 @@ if (process.argv[3] === "--version") {
   console.log(`opencode v${version}`);
   process.exit(0);
 }
+const marker = process.env.ACP_TEST_LAUNCHES;
+const firstLaunch = marker ? !existsSync(marker) : true;
+if (marker) appendFileSync(marker, `${process.pid}\n`);
+const missingRole = mode === "role-missing-always" || (mode === "role-missing-once" && firstLaunch);
 const acp = await import("@agentclientprotocol/sdk");
 const descendant =
   mode === "descendant"
@@ -44,7 +49,7 @@ const roleOptions = (
     currentValue: selected ? "architect" : "build",
     options: [
       { value: "build", name: "Build" },
-      { value: "architect", name: "Architect" },
+      ...(missingRole ? [] : [{ value: "architect", name: "Architect" }]),
     ],
   },
 ];
@@ -183,6 +188,11 @@ agent.onRequest(acp.methods.agent.session.prompt, async (request) => {
   }
   if (text?.type !== "text") throw new Error("bad prompt");
   if (text.text === "exit") process.exit(13);
+  if (text.text === "exit-after-chunk") {
+    await chunk(ctx, activeSession, "partial-before-exit");
+    await Bun.sleep(50);
+    process.exit(13);
+  }
   if (text.text === "slow-prompt") await Bun.sleep(2_300);
   if (text.text === "whoami") {
     await chunk(ctx, activeSession, activeSession);
