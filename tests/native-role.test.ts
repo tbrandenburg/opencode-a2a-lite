@@ -208,7 +208,7 @@ test("inherited standalone overlays are isolated and preserve native settings an
     });
     expect(parsed.agents[launches[1 - index]!.role.id]).toBeUndefined();
     delete parsed.agents[launch.role.id];
-    expect(parsed).toEqual(Bun.JSONC.parse(config));
+    expect(Bun.JSONC.parse(config)).toEqual(parsed);
     expect(content).toContain(String.raw`\u007benv:LITERAL}`);
     expect(content).not.toContain(prompts[index]!);
   }
