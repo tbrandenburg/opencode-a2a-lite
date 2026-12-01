@@ -386,16 +386,17 @@ test("inherited role startup retries only missing choices, before HTTP admission
         });
         expect(body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
       } else {
-        await expect(pending).rejects.toThrow(
-          mode === "role-missing-always" ? "Inherited native role missing" : "Native role rejected",
-        );
+        const message =
+          mode === "role-missing-always" ? "Inherited native role missing" : "Native role rejected";
+        await expect(pending).rejects.toThrow(message);
         await expect(fetch(card)).rejects.toThrow();
       }
       const launches = (await Bun.file(marker).text()).trim().split("\n");
       expect(launches).toHaveLength(attempts);
       expect(new Set(launches).size).toBe(attempts);
-      for (const pid of launches.slice(0, -1))
+      for (const pid of launches.slice(0, -1)) {
         expect(() => process.kill(Number(pid), 0)).toThrow("No such process");
+      }
     } finally {
       await instance.close();
       await rm(directory, { recursive: true, force: true });
@@ -470,10 +471,7 @@ linux(
     const output = new Response(child.stdout).text();
     const diagnostics = new Response(child.stderr).text();
     try {
-      await until(
-        async () => (await fetch(card).catch(() => undefined))?.status === 200,
-        12_000,
-      );
+      await until(async () => (await fetch(card).catch(() => undefined))?.status === 200, 12_000);
       const launches = (await Bun.file(marker).text()).trim().split("\n");
       expect(launches).toHaveLength(2);
       const ids = (await Bun.file(roleIds).text()).trim().split("\n");

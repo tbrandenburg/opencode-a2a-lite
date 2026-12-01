@@ -486,7 +486,9 @@ export async function launchGateway(options: ServerOptions) {
       process.exitCode = 1;
       void close()
         .then(() => status("stopped", "gateway · listener closed after permanent ACP failure"))
-        .catch(() => status("error", "gateway shutdown failed · inspect the process before restarting"))
+        .catch(() => {
+          status("error", "gateway shutdown failed · inspect the process before restarting");
+        })
         .finally(() => {
           process.removeListener("SIGINT", stop);
           process.removeListener("SIGTERM", stop);
