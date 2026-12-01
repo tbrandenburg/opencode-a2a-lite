@@ -5,7 +5,7 @@ import { StartupError } from "./startup-error.js";
 // rejected selection or malformed catalog. Only inherited startup may retry it.
 export class MissingNativeRoleError extends StartupError {
   constructor() {
-    super("role");
+    super("role", "Native role missing from the ACP mode catalog; no fallback selected.");
   }
 }
 
@@ -19,6 +19,8 @@ export function verifyMode(
   const mode = modes[0]!;
   if (mode.type !== "select") throw new StartupError("role");
   const choices = mode.options.flatMap((option) => ("group" in option ? option.options : [option]));
+  if (!choices.length || choices.some((option) => typeof option.value !== "string"))
+    throw new StartupError("role");
   if (!choices.some((option) => option.value === agent)) {
     if (!selected) throw new MissingNativeRoleError();
     throw new StartupError("role");

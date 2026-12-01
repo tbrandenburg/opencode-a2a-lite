@@ -25,6 +25,14 @@ const marker = process.env.ACP_TEST_LAUNCHES;
 const firstLaunch = marker ? !existsSync(marker) : true;
 if (marker) appendFileSync(marker, `${process.pid}\n`);
 const missingRole = mode === "role-missing-always" || (mode === "role-missing-once" && firstLaunch);
+const injected = Bun.JSONC.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}") as {
+  agents?: Record<string, unknown>;
+};
+const roleId =
+  Object.keys(injected.agents ?? {}).find((id) => id.startsWith("a2a-standalone-")) ?? "architect";
+if (marker && process.env.ACP_TEST_ROLE_IDS) {
+  appendFileSync(process.env.ACP_TEST_ROLE_IDS, `${roleId}\n`);
+}
 const acp = await import("@agentclientprotocol/sdk");
 const descendant =
   mode === "descendant"
@@ -46,10 +54,10 @@ const roleOptions = (
     name: "Mode",
     category: "mode",
     type: "select",
-    currentValue: selected ? "architect" : "build",
+    currentValue: selected ? roleId : "build",
     options: [
       { value: "build", name: "Build" },
-      ...(missingRole ? [] : [{ value: "architect", name: "Architect" }]),
+      ...(missingRole ? [] : [{ value: roleId, name: "Architect" }]),
     ],
   },
 ];
@@ -78,7 +86,7 @@ agent.onRequest(acp.methods.agent.session.new, async (request) => {
 agent.onRequest(acp.methods.agent.session.setConfigOption, async (request) => {
   if (mode === "role-error") throw new Error("secret role prompt");
   if (mode === "role-new-session-failure" && sessions > 1) return { configOptions: roleOptions() };
-  if (request.params.configId !== "mode" || request.params.value !== "architect")
+  if (request.params.configId !== "mode" || request.params.value !== roleId)
     throw new Error("bad selection");
   if (mode !== "role-fallback") selectedRoles.add(request.params.sessionId);
   return { configOptions: roleOptions(mode !== "role-fallback") };

@@ -82,7 +82,7 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
   const app = express();
   app.disable("x-powered-by");
   app.use((_request, response, next) => {
-    if (closing) return response.status(503).end();
+    if (closing || bridge.failureSignal.aborted) return response.status(503).end();
     next();
   });
   const server = createServer(app);
@@ -93,6 +93,7 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
   async function startBridge() {
     const started = performance.now();
     // At most three fresh attempts; each retains the existing ACP startup timeout.
+    // The total budget also prevents starting another attempt after prolonged cleanup.
     for (let attempt = 1; ; attempt++) {
       try {
         await bridge.start();

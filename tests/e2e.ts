@@ -206,7 +206,13 @@ async function main() {
         process.kill(child.pid, "SIGKILL");
         // The gateway now retires on permanent bridge loss. Async clients may lose
         // access to the terminal snapshot; never resend an interrupted task.
-        await gateway.close();
+        const retirementDeadline = performance.now() + 20_000;
+        while (
+          gateway.child.exitCode === null &&
+          gateway.child.signalCode === null &&
+          performance.now() < retirementDeadline
+        )
+          await Bun.sleep(50);
         assert.equal(gateway.child.exitCode, 1);
         await assert.rejects(fetch(gateway.url, { signal: AbortSignal.timeout(2_000) }));
         assert.equal(
