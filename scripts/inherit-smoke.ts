@@ -17,7 +17,6 @@ const shell = join(fixture.cwd, "shell.txt");
 const mcp = join(fixture.cwd, "MCP");
 mkdirSync(global, { recursive: true });
 
-
 async function standaloneRoles() {
   const requests: unknown[] = [];
   const model = scriptedModel(
@@ -88,7 +87,8 @@ async function standaloneRoles() {
       );
       gateways.push(gateway);
       const ready = await until(() => {
-        const line = gateway.output.stdout.split("\n").find((line) => line.startsWith('{"ready":true'));
+        const lines = gateway.output.stdout.split("\n");
+        const line = lines.find((line) => line.startsWith('{"ready":true'));
         return line ? (JSON.parse(line) as { ready: boolean; url: string }) : undefined;
       }, "standalone inherit readiness");
       assert.equal(ready.ready, true);
@@ -167,10 +167,12 @@ async function standaloneRoles() {
         assert(matching.length >= 3, "missing unchanged task/tool calls");
         const expected = [...roles, role][index]!;
         for (const call of matching) {
-          const systems = JSON.stringify(call.messages?.filter((message) => message.role === "system"));
+          const systemMessages = call.messages?.filter((message) => message.role === "system");
+          const systems = JSON.stringify(systemMessages);
           assert(systems.includes(expected), "wrong native system prompt");
+          const otherRoles = [...roles, role].filter((value) => value !== expected);
           assert(
-            [...roles, role].filter((value) => value !== expected).every((value) => !systems.includes(value)),
+            otherRoles.every((value) => !systems.includes(value)),
             "standalone roles crossed process boundary",
           );
           assert(!systems.includes(secret), "prompt reference expanded unexpectedly");
@@ -183,7 +185,9 @@ async function standaloneRoles() {
       model.stop();
     }
   }
-  console.log(JSON.stringify({ inheritStandaloneRoles: true, unchangedUser: true, nativePermissions: true }));
+  console.log(
+    JSON.stringify({ inheritStandaloneRoles: true, unchangedUser: true, nativePermissions: true }),
+  );
 }
 
 try {

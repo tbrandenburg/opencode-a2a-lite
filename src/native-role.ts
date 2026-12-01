@@ -106,9 +106,8 @@ function withInlineAgent(content: string, id: string, system: string) {
   const agents = config.agents;
   if (agents !== undefined && !record(agents)) throw new StartupError("inheritRoleConfig");
   if (record(agents) && Object.hasOwn(agents, id)) throw new StartupError("role");
-  const tokens = [
-    ...content.matchAll(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}[\]:,]|[^\s{}[\]:,"/]+/g),
-  ].filter((token) => !token[0].startsWith("/"));
+  const pattern = /"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}[\]:,]|[^\s{}[\]:,"/]+/g;
+  const tokens = [...content.matchAll(pattern)].filter((token) => !token[0].startsWith("/"));
   let opening = 0;
   let depth = 0;
   for (const [index, token] of tokens.entries()) {
@@ -150,11 +149,8 @@ export function inheritedRole(source: NodeJS.ProcessEnv, role: NativeRole) {
   // not a pre-existing workspace agent. Never change the native default_agent.
   const selected = { ...role, id: "a2a-standalone-" + randomBytes(16).toString("hex") };
   try {
-    const content = withInlineAgent(
-      source.OPENCODE_CONFIG_CONTENT || "{}",
-      selected.id,
-      role.system,
-    );
+    const sourceContent = source.OPENCODE_CONFIG_CONTENT || "{}";
+    const content = withInlineAgent(sourceContent, selected.id, role.system);
     return {
       role: selected,
       env: { ...source, OPENCODE_CONFIG_CONTENT: content },

@@ -10,7 +10,8 @@ const messages = {
   access: "Invalid --access value: use read, edit, danger-full-access or inherit.",
   inheritConflict:
     "--access inherit cannot combine with --pass-env, --no-env, --policy-file, --state-dir or --agent.",
-  inheritRoleConfig: "Inherited native role configuration rejected; review OPENCODE_CONFIG_CONTENT.",
+  inheritRoleConfig:
+    "Inherited native role configuration rejected; review OPENCODE_CONFIG_CONTENT.",
   inheritPlatform: "--access inherit is currently supported on Linux only.",
   enable: "Invalid --enable value: use activity, approve or resume, each at most once.",
   workspace:
