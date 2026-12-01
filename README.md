@@ -80,6 +80,10 @@ a2a send -a http://127.0.0.1:41241 --context-id <returned-context-id> "Follow up
 The server runs in the foreground. Press Ctrl-C to see shutdown progress; it reports
 `stopped` only after closing the listener and releasing its owned OpenCode process.
 SIGTERM and SIGHUP also initiate shutdown.
+Permanent ACP bridge failure also shuts down the gateway and exits nonzero; the
+Agent Card becomes unavailable. Interrupted work may have side effects and is
+never replayed automatically. A reachable card does not guarantee provider
+inference or MCP tool usability.
 Status lines use color only on interactive terminals, honor `NO_COLOR`, and remain
 plain when redirected. Startup JSON stays on stdout; human-readable status is on stderr.
 

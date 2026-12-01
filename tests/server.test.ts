@@ -12,22 +12,29 @@ import { fixtureStartupMs, fixtureTestMs } from "./fixtures/acp-test-timeouts.js
 const gateways: ReturnType<typeof createGateway>[] = [];
 const fixture = fileURLToPath(new URL("./fixtures/acp-peer.ts", import.meta.url));
 const test = (name: string, run: () => Promise<void>) => bunTest(name, run, fixtureTestMs);
-function gateway(mode = "normal", overrides: Partial<ServerOptions> = {}) {
-  const instance = createGateway({
-    workspace: process.cwd(),
-    port: 0,
-    ...overrides,
-    acp: {
-      executable: process.execPath,
-      args: [fixture, mode],
-      versionArgs: [fixture, mode, "--version"],
-      env: { PATH: process.env.PATH },
-      startupTimeoutMs: fixtureStartupMs,
-      promptTimeoutMs: 2_000,
-      closeTimeoutMs: 600,
-      ...overrides.acp,
+function gateway(
+  mode = "normal",
+  overrides: Partial<ServerOptions> = {},
+  retryInheritedRole = false,
+) {
+  const instance = createGateway(
+    {
+      workspace: process.cwd(),
+      port: 0,
+      ...overrides,
+      acp: {
+        executable: process.execPath,
+        args: [fixture, mode],
+        versionArgs: [fixture, mode, "--version"],
+        env: { PATH: process.env.PATH },
+        startupTimeoutMs: fixtureStartupMs,
+        promptTimeoutMs: 2_000,
+        closeTimeoutMs: 600,
+        ...overrides.acp,
+      },
     },
-  });
+    retryInheritedRole,
+  );
   gateways.push(instance);
   return instance;
 }
@@ -348,3 +355,144 @@ test("H07 Bun shutdown rejects work with 503 throughout the HTTP drain before cl
   expect(executions).toBe(0);
   await expect(fetch(ready.url)).rejects.toThrow();
 });
+
+test("inherited role startup retries only missing choices, before HTTP admission", async () => {
+  for (const [mode, attempts] of [
+    ["role-missing-once", 2],
+    ["role-missing-always", 3],
+    ["role-fallback", 1],
+  ] as const) {
+    const directory = await mkdtemp(join(tmpdir(), "a2a-role-retry-"));
+    const marker = join(directory, "launches");
+    const port = await freePort();
+    const card = `http://127.0.0.1:${port}/.well-known/agent-card.json`;
+    const instance = gateway(
+      mode,
+      {
+        port,
+        acp: { agent: "architect", env: { PATH: process.env.PATH, ACP_TEST_LAUNCHES: marker } },
+      },
+      true,
+    );
+    try {
+      const pending = instance.start();
+      void pending.catch(() => undefined);
+      if (mode === "role-missing-once") {
+        await until(() => Bun.file(marker).exists(), fixtureStartupMs);
+        await expect(fetch(card)).rejects.toThrow();
+        const ready = await pending;
+        const body = await rpc(ready.url, "SendMessage", {
+          message: { messageId: "role", role: "ROLE_USER", parts: [{ text: "hello" }] },
+        });
+        expect(body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
+      } else {
+        const message =
+          mode === "role-missing-always" ? "Inherited native role missing" : "Native role rejected";
+        await expect(pending).rejects.toThrow(message);
+        await expect(fetch(card)).rejects.toThrow();
+      }
+      const launches = (await Bun.file(marker).text()).trim().split("\n");
+      expect(launches).toHaveLength(attempts);
+      expect(new Set(launches).size).toBe(attempts);
+      for (const pid of launches.slice(0, -1)) {
+        expect(() => process.kill(Number(pid), 0)).toThrow("No such process");
+      }
+    } finally {
+      await instance.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+for (const mode of ["normal", "role-ok"]) {
+  test(`permanent idle ACP exit retires HTTP discovery (${mode})`, async () => {
+    const directory = await mkdtemp(join(tmpdir(), "a2a-idle-exit-"));
+    const marker = join(directory, "launches");
+    const instance = gateway(mode, {
+      acp: {
+        ...(mode === "role-ok" ? { agent: "architect" } : {}),
+        env: { PATH: process.env.PATH, ACP_TEST_LAUNCHES: marker },
+      },
+    });
+    try {
+      const ready = await instance.start();
+      const card = new URL(".well-known/agent-card.json", ready.url);
+      expect((await fetch(card)).status).toBe(200);
+      const pid = Number((await Bun.file(marker).text()).trim());
+      expect(pid).toBeGreaterThan(1);
+      process.kill(pid, "SIGKILL");
+      await instance.failed;
+      const response = await fetch(card).catch(() => undefined);
+      expect(response === undefined || response.status === 503).toBe(true);
+      await instance.close();
+      await expect(fetch(card)).rejects.toThrow();
+      await expect(instance.start()).rejects.toThrow("closed");
+    } finally {
+      await instance.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test(`mid-task ACP exit preserves failure and partial response (${mode})`, async () => {
+    const instance = gateway(mode, mode === "role-ok" ? { acp: { agent: "architect" } } : {});
+    const ready = await instance.start();
+    const body = await rpc(ready.url, "SendMessage", {
+      message: { messageId: "exit", role: "ROLE_USER", parts: [{ text: "exit-after-chunk" }] },
+    });
+    expect(body.result.task.status.state).toBe("TASK_STATE_FAILED");
+    expect(JSON.stringify(body)).toContain("partial-before-exit");
+    await instance.failed;
+    await instance.close();
+    await expect(fetch(new URL(".well-known/agent-card.json", ready.url))).rejects.toThrow();
+  });
+}
+
+const linux = process.platform === "linux" ? bunTest : bunTest.skip;
+linux(
+  "foreground inherited launch retries the same injected role and exits nonzero on ACP death",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "a2a-inherited-failure-"));
+    const marker = join(directory, "launches");
+    const roleIds = join(directory, "roles");
+    const prompt = join(directory, "prompt.md");
+    const port = await freePort();
+    const card = `http://127.0.0.1:${port}/.well-known/agent-card.json`;
+    await Bun.write(prompt, "Synthetic standalone test role");
+    const launch = fileURLToPath(new URL("./fixtures/launch-gateway-peer.ts", import.meta.url));
+    const child = Bun.spawn([process.execPath, launch, "role-missing-once", String(port), prompt], {
+      env: {
+        PATH: process.env.PATH,
+        ACP_TEST_LAUNCHES: marker,
+        ACP_TEST_ROLE_IDS: roleIds,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const output = new Response(child.stdout).text();
+    const diagnostics = new Response(child.stderr).text();
+    try {
+      await until(async () => (await fetch(card).catch(() => undefined))?.status === 200, 12_000);
+      const launches = (await Bun.file(marker).text()).trim().split("\n");
+      expect(launches).toHaveLength(2);
+      const ids = (await Bun.file(roleIds).text()).trim().split("\n");
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).toMatch(/^a2a-standalone-[a-f0-9]{32}$/);
+      expect(ids[0]).toBe(ids[1]!);
+      expect(() => process.kill(Number(launches[0]), 0)).toThrow("No such process");
+      process.kill(Number(launches[1]), "SIGKILL");
+      await until(() => child.exitCode !== null, 5_000);
+      expect(await child.exited).toBe(1);
+      expect(await output).toContain('"ready":true');
+      const log = await diagnostics;
+      expect(log).toContain("retrying fresh initialization");
+      expect(log).toContain("Gateway retiring");
+      expect(log).toContain("interrupted work may have side effects");
+      await expect(fetch(card)).rejects.toThrow();
+    } finally {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      await child.exited;
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  20_000,
+);

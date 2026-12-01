@@ -12,6 +12,8 @@ const messages = {
     "--access inherit cannot combine with --pass-env, --no-env, --policy-file, --state-dir or --agent.",
   inheritRoleConfig:
     "Inherited native role configuration rejected; review OPENCODE_CONFIG_CONTENT.",
+  inheritRoleMissing:
+    "Inherited native role missing from the ACP mode catalog after bounded initialization attempts; OpenCode may have omitted inline configuration under load. Review trusted configuration and host load, then restart; no work was accepted.",
   inheritPlatform: "--access inherit is currently supported on Linux only.",
   enable: "Invalid --enable value: use activity, approve or resume, each at most once.",
   workspace:

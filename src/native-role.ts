@@ -155,8 +155,9 @@ export function inheritedRole(source: NodeJS.ProcessEnv, role: NativeRole) {
       role: selected,
       env: { ...source, OPENCODE_CONFIG_CONTENT: content },
     };
-  } catch {
-    // Parse errors may include source text or credentials; never propagate them.
+  } catch (error) {
+    // Keep an explicit collision distinct; parse errors may contain credentials.
+    if (error instanceof StartupError) throw error;
     throw new StartupError("inheritRoleConfig");
   }
 }

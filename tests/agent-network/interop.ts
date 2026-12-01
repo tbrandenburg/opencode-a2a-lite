@@ -368,8 +368,7 @@ try {
   // Independent negative-fixture connection, not a reconnect to evade exhaustion.
   // Previous connection is finished before beginning these separately planned experiments.
   await connection.close();
-  // The earlier intentional ACP request failure retires that worker's bridge.
-  // These independently planned negative cases need fresh controlled workers.
+  // These independently planned negative cases use fresh controlled workers.
   for (const index of [2, 3]) await addPeer(index);
   const negatives = await mcp(
     profile,

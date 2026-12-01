@@ -2,12 +2,15 @@ import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
 import manifest from "../package.json" with { type: "json" };
 import { A2A_PROTOCOL_VERSION, AGENT_CARD_PATH, type AgentCard } from "@a2a-js/sdk";
 import type { AgentExecutor } from "@a2a-js/sdk/server";
 import { agentCardHandler, jsonRpcHandler, UserBuilder } from "@a2a-js/sdk/server/express";
 import { createAcpBridge, type AcpBridgeOptions } from "./acp-client.js";
+import { MissingNativeRoleError } from "./acp-role.js";
+import { AGENT_RETRY } from "./agent-retry.js";
 import {
   ACTIVITY_EXTENSION,
   createAgentExecutor,
@@ -53,7 +56,7 @@ export interface ServerOptions {
   createExecutor?: (bridge: AcpBridge) => AgentExecutor;
 }
 
-export function createGateway(options: ServerOptions) {
+export function createGateway(options: ServerOptions, retryInheritedRole = false) {
   if (options.agent !== undefined || options.systemPromptFile !== undefined)
     throw new StartupError("roleEnvironment");
   if (options.acp?.agent !== undefined && options.executor?.resume)
@@ -64,20 +67,61 @@ export function createGateway(options: ServerOptions) {
   if (!["127.0.0.1", "::1"].includes(host)) throw new Error("Only loopback hosts are supported");
   const port = options.port ?? 41241;
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new StartupError("port");
-  const bridge = createAcpBridge({ ...options.acp, cwd: options.workspace });
+  // Snapshot once: a retry must not pick up a changed role, environment or executable.
+  const acpOptions = {
+    ...options.acp,
+    cwd: options.workspace,
+    env: { ...(options.acp?.env ?? process.env) },
+    ...(options.acp?.versionEnv ? { versionEnv: { ...options.acp.versionEnv } } : {}),
+    ...(options.acp?.args ? { args: [...options.acp.args] } : {}),
+    ...(options.acp?.versionArgs ? { versionArgs: [...options.acp.versionArgs] } : {}),
+  };
+  let bridge = createAcpBridge(acpOptions);
+  const retryAbort = new AbortController();
+  const fatal = Promise.withResolvers<void>();
   const app = express();
   app.disable("x-powered-by");
   app.use((_request, response, next) => {
-    if (closing) return response.status(503).end();
+    if (closing || bridge.failureSignal.aborted) return response.status(503).end();
     next();
   });
   const server = createServer(app);
   let starting: Promise<{ url: string; card: AgentCard }> | undefined;
   let closing: Promise<void> | undefined;
+  let listening: Promise<void> | undefined;
+
+  async function startBridge() {
+    const started = performance.now();
+    // At most three fresh attempts; each retains the existing ACP startup timeout.
+    // The total budget also prevents starting another attempt after prolonged cleanup.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await bridge.start();
+        bridge.failureSignal.throwIfAborted();
+        return;
+      } catch (error) {
+        if (!retryInheritedRole || !(error instanceof MissingNativeRoleError)) throw error;
+        await bridge.close();
+        retryAbort.signal.throwIfAborted();
+        const wait = AGENT_RETRY.delayMs * 2 ** (attempt - 1);
+        if (attempt >= 3 || performance.now() - started + wait >= AGENT_RETRY.deadlineMs)
+          throw new StartupError("inheritRoleMissing");
+        console.error(
+          `Inherited native role missing from ACP mode catalog (attempt ${attempt}); retrying fresh initialization`,
+        );
+        await delay(wait, undefined, { signal: retryAbort.signal });
+        retryAbort.signal.throwIfAborted();
+        bridge = createAcpBridge(acpOptions);
+      }
+    }
+  }
 
   function close(): Promise<void> {
     if (closing) return closing;
+    retryAbort.abort();
     closing = Promise.resolve().then(async () => {
+      // A shutdown racing listen() must still close the listener once it settles.
+      await listening?.catch(() => undefined);
       const http = new Promise<void>((resolve, reject) => {
         if (!server.listening) return resolve();
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +165,7 @@ export function createGateway(options: ServerOptions) {
       try {
         const workspace = await stat(options.workspace).catch(() => undefined);
         if (!workspace?.isDirectory()) throw new StartupError("directory");
-        await bridge.start();
+        await startBridge();
         if (closing) throw new Error("Gateway closed");
         const executor =
           options.createExecutor?.(bridge) ?? createAgentExecutor(bridge, options.executor);
@@ -213,7 +257,8 @@ export function createGateway(options: ServerOptions) {
           "/",
           jsonRpcHandler({ requestHandler: handler, userBuilder: UserBuilder.noAuthentication }),
         );
-        await new Promise<void>((resolve, reject) => {
+        bridge.failureSignal.throwIfAborted();
+        listening = new Promise<void>((resolve, reject) => {
           const onError = (error: NodeJS.ErrnoException) =>
             reject(error.code === "EADDRINUSE" ? new StartupError("occupied") : error);
           server.once("error", onError);
@@ -222,7 +267,25 @@ export function createGateway(options: ServerOptions) {
             resolve();
           });
         });
+        await listening;
         if (closing) throw new Error("Gateway closed");
+        bridge.failureSignal.throwIfAborted();
+        // Register only once startup has succeeded. Deliberate close aborts the
+        // bridge too, but closing is already set and must not count as a failure.
+        bridge.failureSignal.addEventListener(
+          "abort",
+          () => {
+            if (closing) return;
+            const reason: unknown = bridge.failureSignal.reason;
+            const detail = reason instanceof Error ? reason.message : "ACP bridge unavailable";
+            console.error(
+              `Gateway retiring: ${detail}; interrupted work may have side effects. Inspect OpenCode and restart the gateway.`,
+            );
+            void close().catch(() => console.error("Gateway owned shutdown failed"));
+            fatal.resolve();
+          },
+          { once: true },
+        );
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("HTTP listener unavailable");
         const url = `http://${host === "::1" ? "[::1]" : host}:${address.port}/`;
@@ -240,7 +303,7 @@ export function createGateway(options: ServerOptions) {
     });
     return starting;
   }
-  return { start, close };
+  return { start, close, failed: fatal.promise };
 }
 
 export async function launchGateway(options: ServerOptions) {
@@ -294,29 +357,32 @@ export async function launchGateway(options: ServerOptions) {
     const gatewayOptions = { ...options };
     delete gatewayOptions.agent;
     delete gatewayOptions.systemPromptFile;
-    gateway = createGateway({
-      ...gatewayOptions,
-      ...(runtime && executable && probeEnv
-        ? {
-            acp: {
-              ...options.acp,
-              env: runtime.env,
-              versionEnv: probeEnv,
-              executable,
-              ...(role ? { agent: role.id } : {}),
-            },
-          }
-        : inherited
+    gateway = createGateway(
+      {
+        ...gatewayOptions,
+        ...(runtime && executable && probeEnv
           ? {
               acp: {
                 ...options.acp,
-                env: inherited.env,
-                versionEnv: options.acp?.versionEnv ?? options.acp!.env!,
-                agent: inherited.role.id,
+                env: runtime.env,
+                versionEnv: probeEnv,
+                executable,
+                ...(role ? { agent: role.id } : {}),
               },
             }
-          : {}),
-    });
+          : inherited
+            ? {
+                acp: {
+                  ...options.acp,
+                  env: inherited.env,
+                  versionEnv: options.acp?.versionEnv ?? options.acp!.env!,
+                  agent: inherited.role.id,
+                },
+              }
+            : {}),
+      },
+      inherited !== undefined,
+    );
   } catch (error) {
     runtime?.remove();
     state?.release();
@@ -416,6 +482,19 @@ export async function launchGateway(options: ServerOptions) {
       "gateway · starting ACP and checking any requested native role before HTTP readiness",
     );
     const ready = await gateway.start();
+    void gateway.failed.then(() => {
+      process.exitCode = 1;
+      void close()
+        .then(() => status("stopped", "gateway · listener closed after permanent ACP failure"))
+        .catch(() => {
+          status("error", "gateway shutdown failed · inspect the process before restarting");
+        })
+        .finally(() => {
+          process.removeListener("SIGINT", stop);
+          process.removeListener("SIGTERM", stop);
+          process.removeListener("SIGHUP", stop);
+        });
+    });
     release();
     console.log(JSON.stringify({ ready: true, url: ready.url }));
     const cardUrl = new URL(".well-known/agent-card.json", ready.url).href;

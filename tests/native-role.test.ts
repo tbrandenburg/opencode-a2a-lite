@@ -13,7 +13,7 @@ import {
 import { parseOptions } from "../src/cli-options.js";
 import { policyConfig } from "../src/runtime-policy.js";
 import { validateAgentPermissions } from "../src/runtime-policy-check.js";
-import { verifyMode } from "../src/acp-role.js";
+import { MissingNativeRoleError, verifyMode } from "../src/acp-role.js";
 import { launchGateway } from "../src/server.js";
 
 const roots: string[] = [];
@@ -158,7 +158,9 @@ test("ACP selector rejects missing catalog, missing choice and mismatched curren
   expect(() => verifyMode([mode], "architect")).not.toThrow();
   expect(() => verifyMode([mode], "architect", true)).toThrow("Native role");
   expect(() => verifyMode(undefined, "architect")).toThrow("Native role");
-  expect(() => verifyMode([mode], "missing")).toThrow("Native role");
+  expect(() => verifyMode([mode], "missing")).toThrow(MissingNativeRoleError);
+  expect(() => verifyMode([mode], "missing", true)).toThrow("Native role rejected");
+  expect(() => verifyMode([{ ...mode, options: [] }], "missing")).toThrow("Native role rejected");
   expect(() => verifyMode([mode, mode], "architect")).toThrow("Native role");
 });
 
