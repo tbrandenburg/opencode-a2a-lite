@@ -279,7 +279,8 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
             if (closing) return;
             const reason: unknown = bridge.failureSignal.reason;
             const detail = reason instanceof Error ? reason.message : "ACP bridge unavailable";
-            const diagnostic = reason instanceof BridgeError ? (reason.diagnostic ?? detail) : detail;
+            const diagnostic =
+              reason instanceof BridgeError ? (reason.diagnostic ?? detail) : detail;
             console.error(
               `Gateway retiring: ${diagnostic}; interrupted work may have side effects. Inspect OpenCode and restart the gateway.`,
             );
