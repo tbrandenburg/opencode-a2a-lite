@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { BridgeError } from "../src/bridge-error.js";
-import { createAcpBridge, type AcpBridgeOptions } from "../src/acp-client.js";
+import { createAcpBridge, promptFailureDiagnostic, type AcpBridgeOptions } from "../src/acp-client.js";
 import {
   fixtureStartupMs,
   fixtureTestMs,
@@ -273,11 +273,39 @@ test("A4c: a rejected session allocation reports a sanitized phase and retires t
   await expect(instance.newSession()).rejects.toThrow("unavailable");
 });
 
+test("A5: prompt RPC rejection retains only safe diagnostic metadata and retires the bridge", async () => {
+  const instance = bridge();
+  await instance.start();
+  const session = await instance.newSession();
+  const failure = await instance.prompt(session.sessionId, "rpc-error", () => undefined).catch(
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(BridgeError);
+  if (!(failure instanceof BridgeError)) throw new Error("Expected bridge failure");
+  expect(failure.message).toBe("ACP prompt failed");
+  expect(failure.diagnostic).toBe("ACP prompt failed: rpc_error (code -32602)");
+  expect(JSON.stringify(failure)).not.toContain("secret-peer-payload");
+  expect(instance.failureSignal.reason).toBe(failure);
+  await expect(instance.newSession()).rejects.toThrow("unavailable");
+  await expect(instance.prompt(session.sessionId, "retry", () => undefined)).rejects.toThrow(
+    "unavailable",
+  );
+});
+
+test("A5: unknown errors do not publish text or trust a code-shaped property", async () => {
+  const error = Object.assign(new Error("secret-peer-payload"), { code: -32602 });
+  expect(promptFailureDiagnostic(error)).toBe("ACP prompt failed: unknown");
+});
+
 test("A5: subprocess death rejects pending work and permanently retires the bridge", async () => {
   const instance = bridge("normal", { promptTimeoutMs: 200 });
   await instance.start();
   const session = await instance.newSession();
-  await expect(instance.prompt(session.sessionId, "exit", () => undefined)).rejects.toThrow("ACP");
+  const failure = await instance.prompt(session.sessionId, "exit", () => undefined).catch(
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(BridgeError);
+  expect((failure as Error).message).toMatch(/^ACP (process exited|connection closed)$/);
   await expect(instance.newSession()).rejects.toThrow("unavailable");
   await expect(instance.start()).rejects.toThrow("unavailable");
 });
