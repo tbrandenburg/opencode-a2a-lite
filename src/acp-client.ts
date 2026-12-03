@@ -155,7 +155,10 @@ export function createAcpBridge(options: AcpBridgeOptions) {
             if (error instanceof StartupError) fail(error);
             else if (label === "prompt" && connection?.signal.aborted) fail("ACP connection closed");
             else {
-              fail(`ACP ${label} failed`, label === "prompt" ? promptFailureDiagnostic(error) : undefined);
+              fail(
+                `ACP ${label} failed`,
+                label === "prompt" ? promptFailureDiagnostic(error) : undefined,
+              );
             }
             reject(failure.signal.reason);
           },
