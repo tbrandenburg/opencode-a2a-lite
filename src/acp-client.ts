@@ -30,6 +30,17 @@ export interface AcpBridgeOptions {
 
 const INVALID_PARAMS = -32602;
 
+// Only report recognized RPC metadata; peer messages and data may contain secrets.
+export function promptFailureDiagnostic(error: unknown): string {
+  if (!(error instanceof acp.RequestError)) return "ACP prompt failed: unknown";
+  const code = error.code;
+  const standardCode = [-32700, -32600, -32601, -32602, -32603].includes(code);
+  const serverCode = Number.isInteger(code) && code >= -32099 && code <= -32000;
+  return standardCode || serverCode
+    ? `ACP prompt failed: rpc_error (code ${code})`
+    : "ACP prompt failed: rpc_error";
+}
+
 interface Hold {
   count: number;
   rearm?: () => void;
@@ -81,9 +92,9 @@ export function createAcpBridge(options: AcpBridgeOptions) {
       }
     | undefined;
 
-  function fail(message: string | StartupError) {
+  function fail(message: string | StartupError, diagnostic?: string) {
     if (failure.signal.aborted) return;
-    failure.abort(message instanceof StartupError ? message : new BridgeError(message));
+    failure.abort(message instanceof StartupError ? message : new BridgeError(message, diagnostic));
     ready = false;
     connection?.close();
     // Retain the cleanup result for close(); request errors never contain peer diagnostics.
@@ -141,7 +152,11 @@ export function createAcpBridge(options: AcpBridgeOptions) {
           },
           (error: unknown) => {
             cleanup();
-            fail(error instanceof StartupError ? error : `ACP ${label} failed`);
+            if (error instanceof StartupError) fail(error);
+            else if (label === "prompt" && connection?.signal.aborted) fail("ACP connection closed");
+            else {
+              fail(`ACP ${label} failed`, label === "prompt" ? promptFailureDiagnostic(error) : undefined);
+            }
             reject(failure.signal.reason);
           },
         );
