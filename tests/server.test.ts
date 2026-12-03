@@ -1,4 +1,4 @@
-import { afterEach, expect, test as bunTest } from "bun:test";
+import { afterEach, expect, spyOn, test as bunTest } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -446,6 +446,28 @@ for (const mode of ["normal", "role-ok"]) {
     await expect(fetch(new URL(".well-known/agent-card.json", ready.url))).rejects.toThrow();
   });
 }
+
+test("prompt RPC failure logs only safe metadata and preserves the public error", async () => {
+  const instance = gateway();
+  const ready = await instance.start();
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const body = await rpc(ready.url, "SendMessage", {
+      message: { messageId: "rpc-error", role: "ROLE_USER", parts: [{ text: "rpc-error" }] },
+    });
+    expect(body.result.task.status.state).toBe("TASK_STATE_FAILED");
+    expect(body.result.task.status.message.parts[0].text).toBe("ACP prompt failed");
+    await instance.failed;
+    await instance.close();
+    const diagnostics = JSON.stringify(log.mock.calls);
+    expect(diagnostics).toContain("Gateway retiring: ACP prompt failed: rpc_error (code -32602)");
+    expect(diagnostics).not.toContain("secret-peer-payload");
+    expect(JSON.stringify(body)).not.toContain("secret-peer-payload");
+    await expect(fetch(new URL(".well-known/agent-card.json", ready.url))).rejects.toThrow();
+  } finally {
+    log.mockRestore();
+  }
+});
 
 const linux = process.platform === "linux" ? bunTest : bunTest.skip;
 linux(
