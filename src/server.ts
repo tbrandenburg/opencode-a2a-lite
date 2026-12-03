@@ -11,6 +11,7 @@ import { agentCardHandler, jsonRpcHandler, UserBuilder } from "@a2a-js/sdk/serve
 import { createAcpBridge, type AcpBridgeOptions } from "./acp-client.js";
 import { MissingNativeRoleError } from "./acp-role.js";
 import { AGENT_RETRY } from "./agent-retry.js";
+import { BridgeError } from "./bridge-error.js";
 import {
   ACTIVITY_EXTENSION,
   createAgentExecutor,
@@ -278,8 +279,10 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
             if (closing) return;
             const reason: unknown = bridge.failureSignal.reason;
             const detail = reason instanceof Error ? reason.message : "ACP bridge unavailable";
+            const diagnostic =
+              reason instanceof BridgeError ? (reason.diagnostic ?? detail) : detail;
             console.error(
-              `Gateway retiring: ${detail}; interrupted work may have side effects. Inspect OpenCode and restart the gateway.`,
+              `Gateway retiring: ${diagnostic}; interrupted work may have side effects. Inspect OpenCode and restart the gateway.`,
             );
             void close().catch(() => console.error("Gateway owned shutdown failed"));
             fatal.resolve();

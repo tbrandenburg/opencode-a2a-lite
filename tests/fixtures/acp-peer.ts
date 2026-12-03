@@ -195,6 +195,8 @@ agent.onRequest(acp.methods.agent.session.prompt, async (request) => {
     return forever();
   }
   if (text?.type !== "text") throw new Error("bad prompt");
+  if (text.text === "rpc-error")
+    throw acp.RequestError.invalidParams({ secret: "secret-peer-payload" });
   if (text.text === "exit") process.exit(13);
   if (text.text === "exit-after-chunk") {
     await chunk(ctx, activeSession, "partial-before-exit");
