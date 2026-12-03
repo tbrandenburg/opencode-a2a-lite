@@ -94,7 +94,8 @@ export function createAcpBridge(options: AcpBridgeOptions) {
 
   function fail(message: string | StartupError, diagnostic?: string) {
     if (failure.signal.aborted) return;
-    failure.abort(message instanceof StartupError ? message : new BridgeError(message, diagnostic));
+    const reason = message instanceof StartupError ? message : new BridgeError(message, diagnostic);
+    failure.abort(reason);
     ready = false;
     connection?.close();
     // Retain the cleanup result for close(); request errors never contain peer diagnostics.
@@ -153,8 +154,9 @@ export function createAcpBridge(options: AcpBridgeOptions) {
           (error: unknown) => {
             cleanup();
             if (error instanceof StartupError) fail(error);
-            else if (label === "prompt" && connection?.signal.aborted) fail("ACP connection closed");
-            else {
+            else if (label === "prompt" && connection?.signal.aborted) {
+              fail("ACP connection closed");
+            } else {
               fail(
                 `ACP ${label} failed`,
                 label === "prompt" ? promptFailureDiagnostic(error) : undefined,
