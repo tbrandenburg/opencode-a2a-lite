@@ -309,7 +309,9 @@ test("A5: prompt provider error retains only the known structured category and r
   expect(failure).toBeInstanceOf(BridgeError);
   if (!(failure instanceof BridgeError)) throw new Error("Expected bridge failure");
   expect(failure.message).toBe("ACP prompt failed");
-  expect(failure.diagnostic).toBe("ACP prompt failed: rpc_error (code -32603, provider.rate-limit)");
+  expect(failure.diagnostic).toBe(
+    "ACP prompt failed: rpc_error (code -32603, provider.rate-limit)",
+  );
   expect(JSON.stringify(failure)).not.toContain("secret-peer-payload");
   expect(instance.failureSignal.reason).toBe(failure);
   await expect(instance.newSession()).rejects.toThrow("unavailable");
@@ -329,9 +331,16 @@ test("A5: structured diagnostics do not infer quota from arbitrary text or data"
     const error = new RequestError(-32603, "provider.free-limit secret-peer-payload", data);
     expect(promptFailureDiagnostic(error)).toBe("ACP prompt failed: rpc_error (code -32603)");
   }
-  for (const name of ["provider.free-limit", "provider.transport", "provider.auth", "tool.execution"]) {
+  for (const name of [
+    "provider.free-limit",
+    "provider.transport",
+    "provider.auth",
+    "tool.execution",
+  ]) {
     const error = new RequestError(-32603, "secret-peer-payload", { errorName: name });
-    expect(promptFailureDiagnostic(error)).toBe(`ACP prompt failed: rpc_error (code -32603, ${name})`);
+    expect(promptFailureDiagnostic(error)).toBe(
+      `ACP prompt failed: rpc_error (code -32603, ${name})`,
+    );
   }
 });
 
