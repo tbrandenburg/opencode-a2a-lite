@@ -60,6 +60,12 @@ adapter or the transport's stream-consumption lifecycle.
   retires the bridge and fails the task; explicit cancellation has its own deadline.
 - A timeout or dispatched cancellation is not confirmed cancellation. Preserve
   the original task outcome and context binding; never retry an uncertain prompt.
+- Gateway retirement logs retain a recognized ACP RPC code and, when provided,
+  an exact allowlisted OpenCode `errorName` category (for example
+  `provider.free-limit` or `provider.transport`). Missing or unfamiliar categories
+  remain unclassified; do not infer a provider limit from generic RPC error text.
+  Raw peer messages and data are never copied. This is diagnostic only: prompt
+  failure still retires the bridge and never causes an automatic retry.
 - Close owned subprocess groups and listeners without affecting unrelated services.
   OpenCode's private lease needs stdin EOF and a grace period before escalation.
   Process-group probe `EPERM` is inconclusive, not proof of cleanup.
