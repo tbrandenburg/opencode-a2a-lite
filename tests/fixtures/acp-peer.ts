@@ -197,6 +197,11 @@ agent.onRequest(acp.methods.agent.session.prompt, async (request) => {
   if (text?.type !== "text") throw new Error("bad prompt");
   if (text.text === "rpc-error")
     throw acp.RequestError.invalidParams({ secret: "secret-peer-payload" });
+  if (text.text === "rpc-provider-error")
+    throw acp.RequestError.internalError({
+      errorName: "provider.rate-limit",
+      secret: "secret-peer-payload",
+    });
   if (text.text === "exit") process.exit(13);
   if (text.text === "exit-after-chunk") {
     await chunk(ctx, activeSession, "partial-before-exit");

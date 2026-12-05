@@ -30,15 +30,42 @@ export interface AcpBridgeOptions {
 
 const INVALID_PARAMS = -32602;
 
-// Only report recognized RPC metadata; peer messages and data may contain secrets.
+// OpenCode's structured ACP errorName is useful for distinguishing provider
+// limits from transport/runtime failures. Only exact, known categories are safe;
+// never copy arbitrary peer messages, provider payloads or unknown names.
+const diagnosticErrorNames = new Set([
+  "provider.auth",
+  "provider.rate-limit",
+  "provider.free-limit",
+  "provider.quota",
+  "provider.transport",
+  "provider.internal",
+  "provider.invalid-output",
+  "provider.invalid-request",
+  "provider.unsupported-operation",
+  "provider.unknown",
+  "provider.timeout",
+  "provider.no-route",
+  "permission.rejected",
+  "tool.execution",
+  "ServerUnavailable",
+  "CatalogNotReady",
+  "unknown",
+]);
+
 export function promptFailureDiagnostic(error: unknown): string {
   if (!(error instanceof acp.RequestError)) return "ACP prompt failed: unknown";
   const code = error.code;
   const standardCode = [-32700, -32600, -32601, -32602, -32603].includes(code);
   const serverCode = Number.isInteger(code) && code >= -32099 && code <= -32000;
-  return standardCode || serverCode
-    ? `ACP prompt failed: rpc_error (code ${code})`
-    : "ACP prompt failed: rpc_error";
+  if (!standardCode && !serverCode) return "ACP prompt failed: rpc_error";
+  const data = error.data;
+  const name =
+    typeof data === "object" && data !== null && Object.hasOwn(data, "errorName")
+      ? (data as { errorName?: unknown }).errorName
+      : undefined;
+  const category = typeof name === "string" && diagnosticErrorNames.has(name) ? `, ${name}` : "";
+  return `ACP prompt failed: rpc_error (code ${code}${category})`;
 }
 
 interface Hold {

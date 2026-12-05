@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test as bunTest } from "bun:test";
+import { RequestError } from "@agentclientprotocol/sdk";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
@@ -296,6 +297,51 @@ test("A5: prompt RPC rejection retains only safe diagnostic metadata and retires
   );
   await instance.close();
   expect(instance.failureSignal.reason).toBe(failure);
+});
+
+test("A5: prompt provider error retains only the known structured category and retires", async () => {
+  const instance = bridge();
+  await instance.start();
+  const session = await instance.newSession();
+  const failure = await instance
+    .prompt(session.sessionId, "rpc-provider-error", () => undefined)
+    .catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(BridgeError);
+  if (!(failure instanceof BridgeError)) throw new Error("Expected bridge failure");
+  expect(failure.message).toBe("ACP prompt failed");
+  expect(failure.diagnostic).toBe(
+    "ACP prompt failed: rpc_error (code -32603, provider.rate-limit)",
+  );
+  expect(JSON.stringify(failure)).not.toContain("secret-peer-payload");
+  expect(instance.failureSignal.reason).toBe(failure);
+  await expect(instance.newSession()).rejects.toThrow("unavailable");
+});
+
+test("A5: structured diagnostics do not infer quota from arbitrary text or data", async () => {
+  for (const data of [
+    undefined,
+    null,
+    "provider.free-limit",
+    { errorName: "provider.free-limit: secret-peer-payload" },
+    { errorName: ["provider.free-limit"] },
+    { nested: { errorName: "provider.free-limit" } },
+    { message: "provider.free-limit" },
+    Object.create({ errorName: "provider.free-limit" }),
+  ]) {
+    const error = new RequestError(-32603, "provider.free-limit secret-peer-payload", data);
+    expect(promptFailureDiagnostic(error)).toBe("ACP prompt failed: rpc_error (code -32603)");
+  }
+  for (const name of [
+    "provider.free-limit",
+    "provider.transport",
+    "provider.auth",
+    "tool.execution",
+  ]) {
+    const error = new RequestError(-32603, "secret-peer-payload", { errorName: name });
+    expect(promptFailureDiagnostic(error)).toBe(
+      `ACP prompt failed: rpc_error (code -32603, ${name})`,
+    );
+  }
 });
 
 test("A5: unknown errors do not publish text or trust a code-shaped property", async () => {
