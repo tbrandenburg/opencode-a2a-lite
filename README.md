@@ -143,6 +143,12 @@ No middleware registration, scheduling or tool approval is performed by the gate
 - The separate [official A2A CLI](https://github.com/a2aproject/a2a-cli)
   (tested with 0.3.1 on Linux and 0.4.0 in the macOS demo) to talk to the running gateway.
 
+The `opencodeRuntime` field in [package.json](package.json) is the single source of
+truth for the recommended and minimum versions. Docker and real-runtime CI use
+its recommended pin; the CLI and team launcher enforce its stable minimum.
+The minimum-version CI smoke checks gateway startup and discovery, not every
+optional capability or live provider combination.
+
 Runtime security and compatibility evidence is tracked for
 [Bun](docs/bun-runtime-security.md) and [OpenCode](docs/opencode-runtime-upgrade.md).
 Standalone Bun and OpenCode's embedded runtime are separate upgrade boundaries;
