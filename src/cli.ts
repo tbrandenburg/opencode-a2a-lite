@@ -9,6 +9,7 @@ async function main() {
     console.log(`Usage: opencode-a2a-lite [--workspace <path>] [--port <0..65535>]
                          [--access <read|edit|danger-full-access|inherit>]
                          [--name NAME] [--description TEXT] [--policy-file PATH]
+                         [--cors-origin ORIGIN]...
                          [--agent NAME | --system-prompt-file PATH]
                          [--pass-env NAME]... [--no-env] [--enable <activity|approve|resume>]...
 
@@ -25,6 +26,8 @@ The private CLI runtime currently fails closed on macOS.
   --policy-file PATH  Explicit trusted operator JSON outside the workspace (absolute or cwd-relative).
                       Exact reviewed exceptions only; no traversal or symlinks, no access upgrade.
   --port <0..65535>   Port (default 41241; 0 selects a free port).
+  --cors-origin ORIGIN  Allow one exact trusted HTTP loopback browser origin (repeatable).
+                      Default: no browser origins. CORS is not authentication.
   --agent NAME       Startup-only visible native primary agent from trusted workspace configuration.
   --system-prompt-file PATH
                       Standalone native primary agent with a nonempty UTF-8 system prompt (<=64KiB).

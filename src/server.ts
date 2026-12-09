@@ -6,8 +6,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
 import manifest from "../package.json" with { type: "json" };
 import { A2A_PROTOCOL_VERSION, AGENT_CARD_PATH, type AgentCard } from "@a2a-js/sdk";
-import type { AgentExecutor } from "@a2a-js/sdk/server";
-import { agentCardHandler, jsonRpcHandler, UserBuilder } from "@a2a-js/sdk/server/express";
+import { defaultServerCallContextBuilder, type AgentExecutor } from "@a2a-js/sdk/server";
+import { RequestMalformedError } from "@a2a-js/sdk/errors";
+import {
+  agentCardHandler,
+  jsonRpcHandler,
+  restHandler,
+  UserBuilder,
+} from "@a2a-js/sdk/server/express";
+import { browserAccess, browserOrigins } from "./browser-access.js";
 import { createAcpBridge, type AcpBridgeOptions } from "./acp-client.js";
 import { MissingNativeRoleError } from "./acp-role.js";
 import { AGENT_RETRY } from "./agent-retry.js";
@@ -52,6 +59,7 @@ export interface ServerOptions {
   stateDir?: string;
   host?: string;
   port?: number;
+  corsOrigins?: readonly string[];
   identity?: WorkerIdentity;
   acp?: Omit<AcpBridgeOptions, "cwd">;
   executor?: ExecutorOptions;
@@ -64,6 +72,7 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
   if (options.acp?.agent !== undefined && options.executor?.resume)
     throw new StartupError("roleResume");
   const identity = validateIdentity(options.identity);
+  const origins = browserOrigins(options.corsOrigins);
   if (!isAbsolute(options.workspace)) throw new StartupError("workspace");
   const host = options.host ?? "127.0.0.1";
   if (!["127.0.0.1", "::1"].includes(host)) throw new Error("Only loopback hosts are supported");
@@ -83,6 +92,7 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
   const fatal = Promise.withResolvers<void>();
   const app = express();
   app.disable("x-powered-by");
+  app.use(browserAccess(origins));
   app.use((_request, response, next) => {
     if (closing || bridge.failureSignal.aborted) return response.status(503).end();
     next();
@@ -246,19 +256,38 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
         // SDK 1.3 has no public RequestContextBuilder; routing remains SDK-owned.
         const send = handler.sendMessage.bind(handler);
         handler.sendMessage = (request, context) => {
+          if (context.tenant || request.tenant)
+            throw new RequestMalformedError("Tenant routing is not supported");
           context.state.set(EXPLICIT_CONTEXT, Boolean(request.message?.contextId));
           return send(request, context);
         };
         const stream = handler.sendMessageStream.bind(handler);
         handler.sendMessageStream = (request, context) => {
+          if (context.tenant || request.tenant)
+            throw new RequestMalformedError("Tenant routing is not supported");
           context.state.set(EXPLICIT_CONTEXT, Boolean(request.message?.contextId));
           return stream(request, context);
         };
         app.use(`/${AGENT_CARD_PATH}`, agentCardHandler({ agentCardProvider: handler }));
-        app.use(
-          "/",
-          jsonRpcHandler({ requestHandler: handler, userBuilder: UserBuilder.noAuthentication }),
-        );
+        const rpc = jsonRpcHandler({
+          requestHandler: handler,
+          userBuilder: UserBuilder.noAuthentication,
+        });
+        const rest = restHandler({
+          requestHandler: handler,
+          userBuilder: UserBuilder.noAuthentication,
+          contextBuilder: (input) => {
+            if (input.tenant) throw new RequestMalformedError("Tenant routing is not supported");
+            return defaultServerCallContextBuilder(input);
+          },
+        });
+        // The RPC router's content-type middleware otherwise sees REST requests too.
+        // Keep the existing RPC root and let the SDK own the remaining wire routes.
+        app.use((request, response, next) => {
+          if (request.path === "/") return rpc(request, response, next);
+          if (request.query.tenant) return response.status(400).end();
+          return rest(request, response, next);
+        });
         bridge.failureSignal.throwIfAborted();
         listening = new Promise<void>((resolve, reject) => {
           const onError = (error: NodeJS.ErrnoException) =>
@@ -293,12 +322,14 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("HTTP listener unavailable");
         const url = `http://${host === "::1" ? "[::1]" : host}:${address.port}/`;
-        card.supportedInterfaces.push({
-          url,
-          protocolBinding: "JSONRPC",
-          tenant: "",
-          protocolVersion: A2A_PROTOCOL_VERSION,
-        });
+        for (const protocolBinding of ["JSONRPC", "HTTP+JSON"]) {
+          card.supportedInterfaces.push({
+            url,
+            protocolBinding,
+            tenant: "",
+            protocolVersion: A2A_PROTOCOL_VERSION,
+          });
+        }
         return { url, card };
       } catch (error) {
         await close();

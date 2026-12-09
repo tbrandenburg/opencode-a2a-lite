@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "../package.json" with { type: "json" };
 import { createGateway, type ServerOptions } from "../src/server.js";
+import { parseOptions } from "../src/cli-options.js";
+import { browserOrigins } from "../src/browser-access.js";
 import { openContextStore } from "../src/context-store.js";
 import { randomUUID } from "node:crypto";
 import { until } from "./fixtures/sdk-cancellation.js";
@@ -85,7 +87,10 @@ test("H01 discovery snapshots configured identity after ACP initializes; closes 
     name: "planner",
     description: "Plans work",
     version: manifest.version,
-    supportedInterfaces: [{ url: ready.url, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+    supportedInterfaces: [
+      { url: ready.url, protocolBinding: "JSONRPC", protocolVersion: "1.0" },
+      { url: ready.url, protocolBinding: "HTTP+JSON", protocolVersion: "1.0" },
+    ],
     capabilities: { streaming: true, pushNotifications: false, extendedAgentCard: false },
     skills: [
       {
@@ -110,6 +115,201 @@ async function rpc(url: string, method: string, params: object) {
   });
   return response.json();
 }
+
+const REST_HEADERS = { "Content-Type": "application/a2a+json", "A2A-Version": "1.0" };
+
+function rest(url: string, route: string, body?: object, origin?: string) {
+  return fetch(new URL(`./${route}`, url), {
+    method: body === undefined ? "GET" : "POST",
+    headers: { ...REST_HEADERS, ...(origin === undefined ? {} : { Origin: origin }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+function message(text: string, contextId?: string) {
+  return {
+    messageId: randomUUID(),
+    role: "ROLE_USER",
+    ...(contextId ? { contextId } : {}),
+    parts: [{ text }],
+  };
+}
+
+test("HTTP+JSON uses the same task store, context validation and cancellation as JSON-RPC", async () => {
+  const { url } = await gateway().start();
+  const first = await rest(url, "message:send", { message: message("whoami") });
+  expect(first.status).toBe(200);
+  expect(first.headers.get("content-type")).toContain("application/a2a+json");
+  const { task } = await first.json();
+  expect(task.status.state).toBe("TASK_STATE_COMPLETED");
+  const fromRpc = await rpc(url, "GetTask", { id: task.id });
+  expect(fromRpc.result.contextId).toBe(task.contextId);
+  expect(fromRpc.result.artifacts).toEqual(task.artifacts);
+
+  const stream = await rest(url, "message:stream", {
+    message: message("cancel", task.contextId),
+  });
+  expect(stream.status).toBe(200);
+  expect(stream.headers.get("content-type")).toContain("text/event-stream");
+  const reader = stream.body!.getReader();
+  const decoder = new TextDecoder();
+  let wire = "";
+  let taskId = "";
+  try {
+    // Read until the fixture's prompt is active, then cancel from the other binding.
+    while (
+      !wire
+        .split("\n\n")
+        .slice(0, -1)
+        .some((frame) => frame.includes("ready"))
+    ) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("Stream ended before active prompt");
+      wire += decoder.decode(chunk.value, { stream: true });
+    }
+    const frames = wire
+      .split("\n\n")
+      .slice(0, -1)
+      .flatMap((frame) => frame.split("\n"))
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => JSON.parse(line.slice(5)));
+    const initial = frames.find((event) => event.task)?.task;
+    expect(initial.contextId).toBe(task.contextId);
+    taskId = initial.id;
+    expect(taskId).not.toBe(task.id);
+    const canceled = await rpc(url, "CancelTask", { id: taskId });
+    expect(canceled.result.status.state).toBe("TASK_STATE_CANCELED");
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      wire += decoder.decode(chunk.value, { stream: true });
+    }
+    expect(wire).toContain("TASK_STATE_CANCELED");
+    const fetched = await rest(url, `tasks/${encodeURIComponent(taskId)}`);
+    expect(fetched.status).toBe(200);
+    const stored = await fetched.json();
+    expect(stored.status.state).toBe("TASK_STATE_CANCELED");
+    expect(stored.contextId).toBe(task.contextId);
+    const reply = stored.artifacts
+      .flatMap((artifact: { parts: { text?: string }[] }) => artifact.parts)
+      .map((part: { text?: string }) => part.text ?? "")
+      .join("");
+    // The ACP fixture emits a final update on cancel receipt before its prompt settles.
+    expect(reply).toBe("readylate-before-stoplate-cancelled");
+  } finally {
+    await reader.cancel();
+  }
+
+  const next = await rpc(url, "SendMessage", { message: message("whoami", task.contextId) });
+  expect(next.result.task.status.state).toBe("TASK_STATE_COMPLETED");
+  const fetched = await rest(url, `tasks/${encodeURIComponent(next.result.task.id)}`);
+  expect((await fetched.json()).contextId).toBe(task.contextId);
+  const missing = await rest(url, "message:send", { message: message("whoami", randomUUID()) });
+  expect((await missing.json()).task.status.state).toBe("TASK_STATE_FAILED");
+});
+
+test("browser allowlist accepts only distinct canonical HTTP loopback origins", async () => {
+  const values = ["http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:3000"];
+  expect(browserOrigins(values)).toEqual(values);
+  expect(
+    parseOptions(["--cors-origin", values[0]!, "--cors-origin", values[1]!], {}),
+  ).toMatchObject({
+    action: "run",
+    server: { corsOrigins: values.slice(0, 2) },
+  });
+  for (const bad of [
+    "*",
+    "null",
+    "https://localhost:3000",
+    "http://localhost:3000/",
+    "http://user@localhost:3000",
+    "http://localhost:3000?q=x",
+    "http://127.1:3000",
+    "http://example.com:3000",
+    "http://localhost.example.com:3000",
+  ]) {
+    expect(() => browserOrigins([bad])).toThrow("--cors-origin");
+    expect(() => createGateway({ workspace: process.cwd(), corsOrigins: [bad] })).toThrow(
+      "--cors-origin",
+    );
+  }
+  expect(() => browserOrigins([values[0]!, values[0]!])).toThrow("--cors-origin");
+});
+
+test("HTTP+JSON and JSON-RPC accept only explicitly trusted browser origins", async () => {
+  const origin = "http://localhost:3000";
+  const { url } = await gateway("normal", { corsOrigins: [origin] }).start();
+  const discovery = await fetch(new URL(".well-known/agent-card.json", url), {
+    headers: { Origin: origin },
+  });
+  expect(discovery.headers.get("access-control-allow-origin")).toBe(origin);
+  expect(discovery.headers.get("vary")).toContain("Origin");
+  expect(discovery.headers.get("access-control-allow-credentials")).toBeNull();
+  const preflight = await fetch(new URL("./message:stream", url), {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type,a2a-version",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+  expect(preflight.headers.get("access-control-allow-headers")).toContain("a2a-version");
+  for (const bad of ["https://example.com", "http://localhost:3001", "null"]) {
+    const blocked = await rest(url, "message:send", { message: message("whoami") }, bad);
+    expect(blocked.status).toBe(403);
+    expect(blocked.headers.get("access-control-allow-origin")).toBeNull();
+    const rpcBlocked = await fetch(url, {
+      method: "POST",
+      headers: { ...REST_HEADERS, Origin: bad },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "SendMessage",
+        params: { message: message("whoami") },
+      }),
+    });
+    expect(rpcBlocked.status).toBe(403);
+  }
+  const headerBlocked = await fetch(new URL("./message:send", url), {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "x-unreviewed",
+    },
+  });
+  expect(headerBlocked.status).toBe(403);
+  const allowed = await rest(url, "message:send", { message: message("whoami") }, origin);
+  expect(allowed.status).toBe(200);
+  expect(allowed.headers.get("access-control-allow-origin")).toBe(origin);
+  const { task } = await allowed.json();
+  // No blocked browser request could allocate an earlier ACP session.
+  expect(task.metadata["opencode.sessionId"]).toBe("session-1");
+  const off = await gateway().start();
+  expect((await rest(off.url, "message:send", { message: message("whoami") }, origin)).status).toBe(
+    403,
+  );
+  expect((await rest(off.url, "message:send", { message: message("whoami") })).status).toBe(200);
+});
+
+test("HTTP+JSON tenant routes cannot address the shared single-workspace contexts", async () => {
+  const { url } = await gateway().start();
+  const first = await rest(url, "message:send", { message: message("whoami") });
+  const { task } = await first.json();
+  for (const route of ["other/message:send", "message:send?tenant=other"]) {
+    const response = await rest(url, route, { message: message("whoami", task.contextId) });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+  }
+  const bodyTenant = await rest(url, "message:send", {
+    tenant: "other",
+    message: message("whoami", task.contextId),
+  });
+  expect(bodyTenant.status).toBeGreaterThanOrEqual(400);
+  const normal = await rest(url, "message:send", { message: message("whoami", task.contextId) });
+  expect((await normal.json()).task.status.state).toBe("TASK_STATE_COMPLETED");
+});
 
 test("H02 HTTP rejects mixed text/data input and persists truthful failure", async () => {
   const ready = await gateway().start();
@@ -163,13 +363,18 @@ test("H02b opt-in activity (tools and thoughts) and session metadata flow over H
   }
 });
 
-test("H02c standard A2A contexts switch independently and reattach after restart", async () => {
+test("H02c standard A2A contexts switch across bindings and reattach after restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "a2a-context-store-"));
   const start = () =>
     gateway("normal", {
       executor: { resume: true, contextStore: openContextStore(directory) },
     });
-  const send = async (url: string, contextId?: string, text = "whoami") => {
+  const send = async (url: string, contextId?: string, text = "whoami", http = false) => {
+    if (http) {
+      const response = await rest(url, "message:send", { message: message(text, contextId) });
+      expect(response.status).toBe(200);
+      return (await response.json()).task;
+    }
     const body = await rpc(url, "SendMessage", {
       message: {
         messageId: randomUUID(),
@@ -190,27 +395,28 @@ test("H02c standard A2A contexts switch independently and reattach after restart
   try {
     const { url } = await first.start();
     const a = await send(url);
-    const b = await send(url);
+    const b = await send(url, undefined, "whoami", true);
     const c = await send(url);
     const contexts = [a, b, c];
     expect(new Set(contexts.map((task) => task.contextId)).size).toBe(3);
     expect(new Set(contexts.map(reply)).size).toBe(3);
     const ids = new Set(contexts.map((task) => task.id));
-    const check = async (endpoint: string, previous: (typeof contexts)[number]) => {
-      const next = await send(endpoint, previous.contextId);
+    const check = async (endpoint: string, previous: (typeof contexts)[number], http: boolean) => {
+      const next = await send(endpoint, previous.contextId, "whoami", http);
       expect(next.status.state).toBe("TASK_STATE_COMPLETED");
       expect(next.contextId).toBe(previous.contextId);
       expect(reply(next)).toBe(reply(previous));
       expect(ids.has(next.id)).toBe(false);
       ids.add(next.id);
     };
-    for (const previous of [b, a, c, b]) await check(url, previous);
+    for (const [i, previous] of [b, a, c, b].entries()) await check(url, previous, i % 2 === 1);
     await first.close();
 
     const second = start();
     try {
       const { url: restarted } = await second.start();
-      for (const previous of [c, a, b, a]) await check(restarted, previous);
+      for (const [i, previous] of [c, a, b, a].entries())
+        await check(restarted, previous, i % 2 === 0);
       const unknown = await send(restarted, randomUUID());
       expect(unknown.status.state).toBe("TASK_STATE_FAILED");
       const failed = await send(restarted, b.contextId, "limit");

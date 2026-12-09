@@ -6,7 +6,7 @@ Expose OpenCode as a small A2A agent while keeping OpenCode's ACP subprocess as 
 
 ```text
 A2A client
-  -> A2A v1 JSON-RPC + Agent Card (HTTP)
+  -> A2A v1 JSON-RPC / HTTP+JSON + Agent Card (HTTP)
   -> A2A request handler / task store
   -> executor and ACP adapter
   -> OpenCode subprocess (ACP NDJSON over stdin/stdout)
@@ -16,7 +16,7 @@ Keep protocol responsibilities at their boundary: A2A task IDs and lifecycle bel
 
 ## Contract decisions
 
-- **A2A:** use the current JavaScript SDK v1 server composition (`AgentExecutor`, `DefaultRequestHandler`, task store, `AgentEvent` helpers, and Express JSON-RPC / Agent Card handlers). Declare only capabilities actually implemented. SDK sample: [A2A JS sample server](https://github.com/a2aproject/a2a-js/blob/main/src/samples/agents/sample-agent/index.ts); [migration guide](https://github.com/a2aproject/a2a-js/blob/main/docs/migration-guide.md).
+- **A2A:** use the current JavaScript SDK v1 server composition (`AgentExecutor`, `DefaultRequestHandler`, task store, `AgentEvent` helpers, and Express JSON-RPC / HTTP+JSON / Agent Card handlers). Declare only capabilities actually implemented. SDK sample: [A2A JS sample server](https://github.com/a2aproject/a2a-js/blob/main/src/samples/agents/sample-agent/index.ts); [migration guide](https://github.com/a2aproject/a2a-js/blob/main/docs/migration-guide.md).
 - **ACP v1:** run the OpenCode executable as a subprocess using newline-delimited JSON-RPC on stdin/stdout; stdout is protocol-only and stderr is the logging channel. Supply an absolute working directory. The reviewed OpenCode 2.2.7 executable retains ACP protocol version 1, `session/new`, `session/prompt`, `session/cancel`, updates, and permission callbacks; see [runtime compatibility evidence](/docs/opencode-runtime-upgrade.md). See [ACP v1 initialization](https://agentclientprotocol.com/protocol/v1/initialization), [session setup](https://agentclientprotocol.com/protocol/v1/session-setup), [prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn), [cancellation](https://agentclientprotocol.com/protocol/v1/cancellation), and [OpenCode ACP docs](https://opencode.ai/v2/docs/cli/acp).
 - **Turn completion:** ACP v1 `session/prompt` returns `PromptResponse.stopReason`. Use the response for that prompt as the authoritative completion signal, not a quiet stream or unrelated event. The MVP policy treats only `end_turn` as successful; explicitly map other defined stop reasons to truthful non-success outcomes. [ACP v1 prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn).
 - **Correlation:** retain explicit mapping between A2A task, ACP session, and in-flight prompt. In the existing fork HTTP V2 probe, admission/delivery IDs did not correlate later assistant/terminal events; they are not substitutes for protocol task/session correlation. Treat that observation as fork-specific evidence, not a general protocol rule.
@@ -27,7 +27,7 @@ Keep v1 scope narrow: map each A2A context to one ACP session, reuse it for foll
 
 ## Implementation boundaries
 
-- `server.ts` composes the SDK, gates readiness on ACP, preserves explicit context intent through public SDK methods, and owns HTTP shutdown.
+- `server.ts` composes the SDK, gates readiness on ACP, preserves explicit context intent through public SDK methods, and owns HTTP shutdown. Both HTTP bindings share one request handler, task store, executor and context mapping. The root JSON-RPC router is dispatched separately from the REST router so their media-type guards cannot intercept each other. Browser origins are explicit loopback-only opt-ins; no tenant routing or authentication.
 - `executor.ts` holds the bounded context map and single admission slot, publishes task/working/artifact/terminal events, and uses the prompt response as its outcome. `context-store.ts` optionally persists completed bindings under the existing workspace-bound state lock; it invalidates a binding before dispatch and never replays a prompt.
 - `acp-client.ts` owns the pinned subprocess, persistent stable-v1 connection, update filtering, permission denial, deadlines and process cleanup. It never retries an uncertain prompt.
 - `native-role.ts` validates startup role options, bounded strict UTF-8 prompt files and effective native definitions. Standalone roles reuse the private policy config; `acp-role.ts` selects the native ACP mode and checks its acknowledgement for readiness and each fresh session. Context continuations retain their binding; explicit roles reject arbitrary-session resume. See [native roles](/docs/native-roles.md).

@@ -69,11 +69,11 @@ jobs:
           exit 1
       - name: Create three independent A2A contexts
         run: |
-          python3 examples/a2a-contexts/exercise.py create --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py create --binding rpc --receipt "$RUNNER_TEMP/contexts.json"
       - name: Switch contexts and reconnect clients without restarting
         run: |
-          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
-          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --binding http --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --binding rpc --receipt "$RUNNER_TEMP/contexts.json"
       - name: Restart container with the original volume
         run: docker restart -t 60 a2a-context-lab
       - name: Wait for restarted A2A gateway
@@ -91,9 +91,9 @@ jobs:
           echo "Restarted gateway did not become ready"
           docker logs --tail 40 a2a-context-lab
           exit 1
-      - name: Resume all original A2A contexts after restart
+      - name: Resume all original A2A contexts after restart via HTTP+JSON
         run: |
-          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --binding http --after-restart --receipt "$RUNNER_TEMP/contexts.json"
       - name: Clean up disposable lab
         if: always()
         run: |
