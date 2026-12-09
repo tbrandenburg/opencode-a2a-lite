@@ -146,6 +146,32 @@ unprivileged user. See [container publication](docs/distribution.md#container-pu
 and the [Docker exercise](examples/a2a-contexts/README.md). Stable container
 tags are available after the first release with this workflow.
 
+## Browser clients (trusted local only)
+
+Both A2A 1.0 bindings are advertised at the same loopback origin. JSON-RPC
+continues to use `POST /`; HTTP+JSON uses `POST /message:send`,
+`POST /message:stream`, `GET /tasks/{id}` and `POST /tasks/{id}:cancel`.
+Use `A2A-Version: 1.0` and `Content-Type: application/a2a+json` for REST
+requests. Both bindings share tasks, cancellation and context IDs.
+
+To connect a locally served [agentilogue](https://github.com/tbrandenburg/agentilogue)
+or another trusted browser client, explicitly permit its exact origin:
+
+```sh
+opencode-a2a-lite --workspace /absolute/path/to/trusted/workspace --port 41241 \
+  --cors-origin http://localhost:3000
+```
+
+Configure the client's A2A endpoint as `http://127.0.0.1:41241`.
+Use the actual UI origin (for example `http://127.0.0.1:3000` instead if that
+is how the browser opens it). Repeat `--cors-origin` for distinct loopback
+origins. No origins are allowed by default. Wildcards, credentials, paths,
+non-loopback origins and opaque origins are rejected; credentials-enabled
+CORS is not provided. CORS is not authentication: all local non-browser
+clients retain the gateway's authority. Never expose it through a public
+proxy. Tenant routing is unsupported. Client-side restoration of context IDs
+and browser integration require client-specific verification.
+
 ## Requirements
 
 - Linux, **Bun 1.4.4**, and **OpenCode 2.5.0** recommended on `PATH`.
@@ -557,7 +583,7 @@ Do not rely on the gateway to contain a hostile workspace, model or local client
 
 ## Behavior and limitations
 
-The official A2A SDK owns HTTP JSON-RPC, Agent Cards, task persistence and SSE.
+The official A2A SDK owns A2A 1.0 JSON-RPC and HTTP+JSON, Agent Cards, task persistence and SSE.
 The executor accepts nonempty plain text only; multiple text parts are joined with
 newlines. A new conversation omits `contextId`; follow-ups pass the returned
 `contextId` **without an old task ID**. Each turn creates a new A2A task while
