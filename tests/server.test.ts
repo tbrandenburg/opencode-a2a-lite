@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "../package.json" with { type: "json" };
 import { createGateway, type ServerOptions } from "../src/server.js";
+import { parseOptions } from "../src/cli-options.js";
+import { browserOrigins } from "../src/browser-access.js";
 import { openContextStore } from "../src/context-store.js";
 import { randomUUID } from "node:crypto";
 import { until } from "./fixtures/sdk-cancellation.js";
@@ -155,13 +157,15 @@ test("HTTP+JSON uses the same task store, context validation and cancellation as
   let taskId = "";
   try {
     // Read until the fixture's prompt is active, then cancel from the other binding.
-    while (!wire.includes("ready")) {
+    while (!wire.split("\n\n").slice(0, -1).some((frame) => frame.includes("ready"))) {
       const chunk = await reader.read();
       if (chunk.done) throw new Error("Stream ended before active prompt");
       wire += decoder.decode(chunk.value, { stream: true });
     }
     const frames = wire
-      .split("\n")
+      .split("\n\n")
+      .slice(0, -1)
+      .flatMap((frame) => frame.split("\n"))
       .filter((line) => line.startsWith("data:"))
       .map((line) => JSON.parse(line.slice(5)));
     const initial = frames.find((event) => event.task)?.task;
@@ -196,6 +200,32 @@ test("HTTP+JSON uses the same task store, context validation and cancellation as
   expect((await fetched.json()).contextId).toBe(task.contextId);
   const missing = await rest(url, "message:send", { message: message("whoami", randomUUID()) });
   expect((await missing.json()).task.status.state).toBe("TASK_STATE_FAILED");
+});
+
+test("browser allowlist accepts only distinct canonical HTTP loopback origins", async () => {
+  const values = ["http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:3000"];
+  expect(browserOrigins(values)).toEqual(values);
+  expect(parseOptions(["--cors-origin", values[0]!, "--cors-origin", values[1]!], {})).toMatchObject({
+    action: "run",
+    server: { corsOrigins: values.slice(0, 2) },
+  });
+  for (const bad of [
+    "*",
+    "null",
+    "https://localhost:3000",
+    "http://localhost:3000/",
+    "http://user@localhost:3000",
+    "http://localhost:3000?q=x",
+    "http://127.1:3000",
+    "http://example.com:3000",
+    "http://localhost.example.com:3000",
+  ]) {
+    expect(() => browserOrigins([bad])).toThrow("--cors-origin");
+    expect(() => createGateway({ workspace: process.cwd(), corsOrigins: [bad] })).toThrow(
+      "--cors-origin",
+    );
+  }
+  expect(() => browserOrigins([values[0]!, values[0]!])).toThrow("--cors-origin");
 });
 
 test("HTTP+JSON and JSON-RPC accept only explicitly trusted browser origins", async () => {
