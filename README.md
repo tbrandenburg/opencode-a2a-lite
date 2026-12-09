@@ -540,7 +540,7 @@ reusing the ACP session for that context.
 - Only ACP `end_turn` means completed; confirmed `cancelled` means canceled.
   Errors and other stop reasons fail the task without publishing private diagnostics.
 - Permission requests are rejected unless `--enable approve` is set and a client answers.
-- Defaults: 30-second startup/session allocation, 120-second prompt, 5-second
+- Defaults: 30-second startup/session allocation, 60-minute prompt, 5-second
   cancellation and 5-second ACP shutdown. Failure retires the unhealthy bridge.
 - Streaming sends stable artifact IDs and ordered append events. Task states are
   SDK-owned; the small [request-handler adapter](src/request-handler.ts) is retained
