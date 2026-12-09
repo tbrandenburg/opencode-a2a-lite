@@ -1,8 +1,8 @@
 # Distribution and release
 
 `@tbrandenburg/opencode-a2a-lite` ships JavaScript with a Bun shebang, not a
-compiled Bun executable. Consumers need Bun 1.4.4 and stable OpenCode 2.2.7 or
-newer separately; `npx` also needs Node 22+. See the [README](../README.md) for
+compiled Bun executable. Consumers need Bun 1.4.4 and OpenCode separately;
+2.5.0 is recommended, with stable 2.2.7 as the minimum. `npx` also needs Node 22+. See the [README](../README.md) for
 the Linux and experimental macOS runtime contract. Old published versions without
 the `darwin` manifest entry remain Linux-only. Upgrading the package does not
 replace standalone Bun or OpenCode's embedded runtime; see
