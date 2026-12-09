@@ -11,7 +11,23 @@ GitHub Actions also runs the lab on explicit workflow dispatch or on same-reposi
 PRs labeled `live-a2a-contexts`. Superseded runs are canceled; ordinary PR checks do
 not require a live model.
 
-From a clean checkout at the repository root, build the image:
+After the opt-in live acceptance passes, CI publishes the exact tested Linux
+amd64 image to GHCR as `ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab`.
+For a PR, use `pr-125` (replace 125 with the PR number) or the commit-specific
+`sha-<tested-commit>` tag. The workflow summary records the registry digest
+for reproducible pulls. Registry visibility and access are controlled in
+GitHub Packages; authenticate to GHCR if the package is private.
+
+```sh
+docker pull ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab:pr-125
+docker tag ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab:pr-125 opencode-a2a-context-lab
+```
+
+This is a pre-release lab image, not a stable package release or a general
+production deployment. No credentials, receipt or native session state are
+included in the published image.
+
+Alternatively, from a clean checkout at the repository root, build the image:
 
 ```sh
 docker build -f examples/a2a-contexts/Dockerfile -t opencode-a2a-context-lab .
