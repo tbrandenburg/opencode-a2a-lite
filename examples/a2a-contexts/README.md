@@ -7,6 +7,10 @@ synthetic markers in three contexts and checks exact recall, stable context IDs,
 new task IDs, task retrieval and unknown-context rejection. This is a manual
 live-model acceptance, not provider-free CI evidence.
 
+GitHub Actions also runs the lab on explicit workflow dispatch or on same-repository
+PRs labeled `live-a2a-contexts`. Superseded runs are canceled; ordinary PR checks do
+not require a live model.
+
 From a clean checkout at the repository root, build the image:
 
 ```sh
