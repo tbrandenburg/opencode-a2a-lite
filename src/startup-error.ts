@@ -31,10 +31,8 @@ const messages = {
   identity:
     "Invalid worker identity: use nonblank strings without control characters; name <=128, description <=1024, and up to 16 tags of <=64 characters (A2A_TAGS is comma-separated).",
   occupied: "Port is in use; choose another --port or A2A_PORT (0 selects a free port).",
-  executable:
-    `ACP startup failed: OpenCode is unavailable; install a stable OpenCode ${minimumOpenCode} or newer executable on PATH.`,
-  version:
-    `ACP startup failed: Unsupported OpenCode version; PATH must provide stable opencode v${minimumOpenCode} or newer.`,
+  executable: `ACP startup failed: OpenCode is unavailable; install a stable OpenCode ${minimumOpenCode} or newer executable on PATH.`,
+  version: `ACP startup failed: Unsupported OpenCode version; PATH must provide stable opencode v${minimumOpenCode} or newer.`,
   passEnv: "Invalid, duplicate, reserved or missing --pass-env variable; use --help for details.",
   passEnvConflict: "Cannot combine --pass-env with a caller-supplied ACP environment.",
   runtime: "Private runtime preflight failed; review trusted workspace and OpenCode configuration.",
