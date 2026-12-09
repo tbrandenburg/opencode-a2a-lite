@@ -92,7 +92,7 @@ export function parseOptions(
       ...(agent === undefined ? {} : { agent }),
       ...(promptFile === undefined ? {} : { systemPromptFile: resolve(cwd, promptFile) }),
       port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
-        ...(origins.length ? { corsOrigins: origins } : {}),
+      ...(origins.length ? { corsOrigins: origins } : {}),
       ...(names.length ? { passEnv: names } : {}),
       ...promptOptions(flags),
       ...executorOptions(extras),
