@@ -2,6 +2,7 @@ name: A2A context Docker acceptance
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "src/**"
       - "examples/a2a-contexts/**"
@@ -13,10 +14,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: a2a-context-docker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   context-docker:
-    # Live free-model exercise only for branches in this repository, never a fork PR.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # Require explicit opt-in for live provider use; never run untrusted fork PRs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'live-a2a-contexts') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'live-a2a-contexts'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
