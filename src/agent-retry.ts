@@ -40,7 +40,8 @@ function pause(ms: number, abort: AbortSignal) {
 // OpenCode 2.3.x/2.4.x intermittently report `debug agents` without the private global config for
 // one process. Only this probe is retried, each time in a fresh process, with capped exponential
 // backoff until a monotonic deadline or attempt cap. A deterministic weakening fails every attempt
-// and keeps the sanitized policy error.
+// and keeps the sanitized policy error. A caller running an intentional negative probe can
+// explicitly request one attempt; the production retry budget is unchanged.
 export async function verifyAgents(
   run: (args: string[]) => Promise<string>,
   policy: PolicyProfile,
@@ -62,6 +63,10 @@ export async function verifyAgents(
     } catch (error) {
       const weakened = error instanceof StartupError && error.message === POLICY_MESSAGE;
       if (!weakened) throw error;
+      if (retry.maxAttempts === 1) {
+        console.error("Private runtime preflight: capability policy rejected (single-attempt check)");
+        throw error;
+      }
       const wait = Math.min(retry.delayMs * 2 ** (attempt - 1), AGENT_RETRY_DELAY_CAP_MS);
       if (attempt >= retry.maxAttempts || performance.now() - started + wait >= retry.deadlineMs) {
         const slow = lastProbeMs() >= SLOW_PROBE_MS;
@@ -73,12 +78,12 @@ export async function verifyAgents(
           throw new StartupError("overloaded");
         }
         console.error(
-          `Private runtime preflight: the agent check is known to be intermittent on OpenCode 2.3.x and 2.4.x; ${attempt} attempt(s) over ${Math.round(performance.now() - started)}ms none reported the private policy`,
+          `Private runtime preflight: ${attempt} agent check attempt(s) over ${elapsed}ms did not confirm the required permissions; configuration may be missing or conflicting`,
         );
         throw error;
       }
       console.error(
-        `Private runtime preflight: agent check attempt ${attempt} did not report the private policy; retrying`,
+        `Private runtime preflight: agent check attempt ${attempt} did not confirm the required permissions; retrying`,
       );
       await pause(wait, abort);
     }
