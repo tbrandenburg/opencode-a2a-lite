@@ -67,7 +67,7 @@ export function parseOptions(
         workspace,
         ...(promptFile === undefined ? {} : { systemPromptFile: resolve(cwd, promptFile) }),
         port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
-      ...(origins.length ? { corsOrigins: origins } : {}),
+        ...(origins.length ? { corsOrigins: origins } : {}),
         acp: { ...promptOptions(flags).acp, env: { ...env } },
         ...executorOptions(extras),
         ...(identity === undefined ? {} : { identity }),
