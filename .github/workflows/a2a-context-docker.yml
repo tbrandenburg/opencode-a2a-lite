@@ -1,0 +1,135 @@
+name: A2A context Docker acceptance
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "Dockerfile"
+      - "src/**"
+      - "examples/a2a-contexts/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/a2a-context-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a2a-context-docker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  context-docker:
+    # Require explicit opt-in for live provider use; never run untrusted fork PRs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'live-a2a-contexts') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'live-a2a-contexts'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
+        with:
+          persist-credentials: false
+      - name: Build gateway with the repository-pinned OpenCode
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.description=OpenCode A2A gateway (Linux amd64)" \
+            -t opencode-a2a-lite .
+      - name: Start isolated lab
+        run: |
+          docker volume create a2a-context-lab-state
+          docker run -d --init --network host --name a2a-context-lab \
+            --mount source=a2a-context-lab-state,target=/state \
+            --mount type=bind,source="$GITHUB_WORKSPACE/examples/a2a-contexts/opencode.json",target=/workspace/opencode.json,readonly \
+            opencode-a2a-lite --workspace /workspace --port 41241 --access read \
+            --enable resume --state-dir /state --no-env --prompt-timeout 120s
+      - name: Wait for initial A2A readiness
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl -fsS --max-time 3 http://127.0.0.1:41241/.well-known/agent-card.json >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' a2a-context-lab)" != true ]; then
+              docker logs --tail 40 a2a-context-lab
+              exit 1
+            fi
+            sleep 4
+          done
+          echo "Gateway did not become ready"
+          docker logs --tail 40 a2a-context-lab
+          exit 1
+      - name: Create three independent A2A contexts
+        run: |
+          python3 examples/a2a-contexts/exercise.py create --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Switch contexts and reconnect clients without restarting
+        run: |
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Restart container with the original volume
+        run: docker restart -t 60 a2a-context-lab
+      - name: Wait for restarted A2A gateway
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl -fsS --max-time 3 http://127.0.0.1:41241/.well-known/agent-card.json >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' a2a-context-lab)" != true ]; then
+              docker logs --tail 40 a2a-context-lab
+              exit 1
+            fi
+            sleep 4
+          done
+          echo "Restarted gateway did not become ready"
+          docker logs --tail 40 a2a-context-lab
+          exit 1
+      - name: Resume all original A2A contexts after restart
+        run: |
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Clean up disposable lab
+        if: always()
+        run: |
+          docker rm -f a2a-context-lab || true
+          docker volume rm a2a-context-lab-state || true
+          rm -f "$RUNNER_TEMP/contexts.json"
+      - name: Publish the tested image to GHCR
+        # The test container is gone; only the original built image is pushed.
+        # Registry credentials are provided only after all acceptance steps pass.
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="sha-$GITHUB_SHA"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag opencode-a2a-lite "$image:$tag"
+          docker push "$image:$tag"
+          if [[ -n "$PR_NUMBER" ]]; then
+            [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+            docker tag opencode-a2a-lite "$image:pr-$PR_NUMBER"
+            docker push "$image:pr-$PR_NUMBER"
+          fi
+          digest=$(docker buildx imagetools inspect "$image:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          {
+            echo "### Published tested Linux amd64 gateway"
+            echo
+            echo "\`docker pull $image@$digest\`"
+            echo
+            echo "Commit tag: \`$image:$tag\`"
+            if [[ -n "$PR_NUMBER" ]]; then
+              echo "PR tag: \`$image:pr-$PR_NUMBER\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

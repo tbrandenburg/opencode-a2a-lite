@@ -109,8 +109,14 @@ the runtime root.
   These are emptied at every launch and at shutdown; the
   `auth.json`/`mcp-auth.json` files fail startup if present. Provider keys therefore only come from
   explicitly passed variables. Session history (`session_*`, messages) is kept.
-- `--enable resume` is still required to load a stored session; persistence alone restores nothing
-  and does not restore A2A tasks or contexts.
+- With `--enable resume`, `contexts.json` (mode 0600) stores completed A2A context-to-native-session
+  bindings under the same state lock. A standard follow-up with the original `contextId` lazily
+  resumes the exact session. Neither native metadata nor a prior task ID is needed. The map is
+  atomically replaced and synced; a binding is removed before dispatch and restored only after
+  ACP confirms `end_turn`. Failed, canceled or interrupted turns are not recoverable through the
+  stored context; inspect native history before retrying. No prompt is replayed automatically.
+  A2A task history remains in memory. Without `--enable resume`, saved bindings are not loaded.
+  Persistent contexts count toward the normal capacity; there is no eviction or session-list API.
 - Downgrade: state created under `danger-full-access` and relaunched as `read` is enforced by the new
   launch's private config, with approvals cleared (`make policy-smoke` proves shell and edit are
   denied, with side-effect checks, in a fresh and a resumed session).

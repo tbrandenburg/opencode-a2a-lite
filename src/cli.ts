@@ -13,7 +13,8 @@ async function main() {
                          [--pass-env NAME]... [--no-env] [--enable <activity|approve|resume>]...
 
 Start the foreground, unauthenticated A2A gateway.
-Linux, Bun 1.4.4, stable OpenCode 2.2.7 or newer on PATH, and configured provider required.
+Linux, Bun 1.4.4, OpenCode ${manifest.opencodeRuntime.recommended} recommended on PATH,
+minimum stable ${manifest.opencodeRuntime.minimum}, and configured provider required.
 The private CLI runtime currently fails closed on macOS.
 
   --workspace <path>  Trusted directory, absolute or relative to cwd (default: cwd; A2A_WORKSPACE

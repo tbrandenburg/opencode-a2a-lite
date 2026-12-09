@@ -32,7 +32,7 @@ findings; retirement does **not** mean failures have been fixed.
   on the port approve tool runs or read earlier sessions; never make them defaults.
 - Real permission requests need a config override (`OPENCODE_CONFIG_CONTENT`, e.g. `bash: ask`);
   the usual user config allows everything, so none appear.
-- For the full live acceptance suite and guarded MCP workflows, use Linux/Bun 1.4.4 with stable OpenCode 2.2.7 or newer (live acceptance recorded on 2.2.7). For MCP interop use the
+- For the full live acceptance suite and guarded MCP workflows, use Linux/Bun 1.4.4 with OpenCode 2.5.0 recommended (minimum stable 2.2.7; full historical live acceptance recorded on 2.2.7). For MCP interop use the
   verified a2abridge 4.0.2 binary and its endpoint guard with exact peer/tool
   allowlists. No global service/configuration edits.
 - Provider-free core gateway checks and package smoke also run on macOS with Bun

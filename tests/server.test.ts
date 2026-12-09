@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "../package.json" with { type: "json" };
 import { createGateway, type ServerOptions } from "../src/server.js";
+import { openContextStore } from "../src/context-store.js";
+import { randomUUID } from "node:crypto";
 import { until } from "./fixtures/sdk-cancellation.js";
 import { fixtureStartupMs, fixtureTestMs } from "./fixtures/acp-test-timeouts.js";
 
@@ -158,6 +160,68 @@ test("H02b opt-in activity (tools and thoughts) and session metadata flow over H
     expect(task.metadata["opencode.stopReason"]).toBe("end_turn");
     expect(JSON.stringify(task)).not.toContain("secret-tool-output");
     expect(JSON.stringify(task)).not.toContain("child-thought");
+  }
+});
+
+test("H02c standard A2A contexts switch independently and reattach after restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "a2a-context-store-"));
+  const start = () =>
+    gateway("normal", {
+      executor: { resume: true, contextStore: openContextStore(directory) },
+    });
+  const send = async (url: string, contextId?: string, text = "whoami") => {
+    const body = await rpc(url, "SendMessage", {
+      message: {
+        messageId: randomUUID(),
+        role: "ROLE_USER",
+        ...(contextId ? { contextId } : {}),
+        parts: [{ text }],
+      },
+    });
+    expect(body.error).toBeUndefined();
+    return body.result.task;
+  };
+  const reply = (task: { artifacts: { name: string; parts: { text?: string }[] }[] }) =>
+    task.artifacts
+      .filter((artifact) => artifact.name === "response")
+      .flatMap((artifact) => artifact.parts.map((part) => part.text ?? ""))
+      .join("");
+  const first = start();
+  try {
+    const { url } = await first.start();
+    const a = await send(url);
+    const b = await send(url);
+    const c = await send(url);
+    const contexts = [a, b, c];
+    expect(new Set(contexts.map((task) => task.contextId)).size).toBe(3);
+    expect(new Set(contexts.map(reply)).size).toBe(3);
+    const ids = new Set(contexts.map((task) => task.id));
+    const check = async (endpoint: string, previous: (typeof contexts)[number]) => {
+      const next = await send(endpoint, previous.contextId);
+      expect(next.status.state).toBe("TASK_STATE_COMPLETED");
+      expect(next.contextId).toBe(previous.contextId);
+      expect(reply(next)).toBe(reply(previous));
+      expect(ids.has(next.id)).toBe(false);
+      ids.add(next.id);
+    };
+    for (const previous of [b, a, c, b]) await check(url, previous);
+    await first.close();
+
+    const second = start();
+    try {
+      const { url: restarted } = await second.start();
+      for (const previous of [c, a, b, a]) await check(restarted, previous);
+      const unknown = await send(restarted, randomUUID());
+      expect(unknown.status.state).toBe("TASK_STATE_FAILED");
+      const failed = await send(restarted, b.contextId, "limit");
+      expect(failed.status.state).toBe("TASK_STATE_FAILED");
+      expect(openContextStore(directory).snapshot().has(b.contextId)).toBe(false);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await first.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

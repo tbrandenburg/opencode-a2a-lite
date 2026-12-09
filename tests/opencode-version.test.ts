@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { supportedOpenCode } from "../src/opencode-version.js";
+import {
+  minimumOpenCode,
+  recommendedOpenCode,
+  supportedOpenCode,
+} from "../src/opencode-version.js";
+
+test("the repository runtime pin is stable and satisfies its minimum", () => {
+  expect(supportedOpenCode(`opencode v${minimumOpenCode}`)).toBe(true);
+  expect(supportedOpenCode(`opencode v${recommendedOpenCode}`)).toBe(true);
+});
 
 test("admits stable OpenCode 2.2.7 and newer", () => {
   for (const version of ["2.2.7", "2.2.8", "2.2.10", "2.3.0", "2.10.0", "3.0.0", "10.0.0"])
