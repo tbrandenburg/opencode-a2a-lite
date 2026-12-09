@@ -223,7 +223,60 @@ test("a weakened answer on a fast probe still reports the policy failure", async
   }
 });
 
-test("intentional single-attempt probes reject a policy mismatch even on a slow host", async () => {
+const conflictingRules = JSON.stringify([
+  {
+    name: "build",
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "execute", resource: "code", effect: "allow" },
+    ],
+  },
+]);
+const completeRules = JSON.stringify([
+  { name: "build", permissions: [{ action: "*", resource: "*", effect: "deny" }] },
+]);
+
+test("negative probes retry unconfirmed policy but stop at an observed conflict", async () => {
+  const note = spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  try {
+    await expect(
+      verifyAgents(
+        async () => (++calls === 1 ? "[]" : conflictingRules),
+        "read-only",
+        undefined,
+        new AbortController().signal,
+        { ...fast, stopOnConflict: true },
+      ),
+    ).rejects.toMatchObject({ reason: "conflict" });
+    expect(calls).toBe(2);
+    expect(note).toHaveBeenCalledWith(
+      "Private runtime preflight: observed conflicting permission rules (negative probe)",
+    );
+  } finally {
+    note.mockRestore();
+  }
+});
+
+test("normal startup retains the full retry behavior even for an observed conflict", async () => {
+  const note = spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  try {
+    await verifyAgents(
+      async () => (++calls === 1 ? conflictingRules : completeRules),
+      "read-only",
+      undefined,
+      new AbortController().signal,
+      fast,
+    );
+    expect(calls).toBe(2);
+    expect(note).toHaveBeenCalledWith(expect.stringMatching(/passed on attempt 2$/));
+  } finally {
+    note.mockRestore();
+  }
+});
+
+test("negative probes never treat missing permissions as an observed conflict", async () => {
   const note = spyOn(console, "error").mockImplementation(() => undefined);
   let calls = 0;
   try {
@@ -231,20 +284,15 @@ test("intentional single-attempt probes reject a policy mismatch even on a slow 
       verifyAgents(
         async () => {
           calls += 1;
-          return JSON.stringify([{ name: "build", permissions: [] }]);
+          return "[]";
         },
         "read-only",
         undefined,
         new AbortController().signal,
-        { ...fast, maxAttempts: 1 },
-        () => 9_000,
+        { ...fast, maxAttempts: 2, stopOnConflict: true },
       ),
-    ).rejects.toThrow(/capability policy was dropped/);
-    expect(calls).toBe(1);
-    expect(note).toHaveBeenCalledWith(
-      "Private runtime preflight: capability policy rejected (single-attempt check)",
-    );
-    expect(note).not.toHaveBeenCalledWith(expect.stringMatching(/retrying|overloaded/));
+    ).rejects.toMatchObject({ reason: "unconfirmed" });
+    expect(calls).toBe(2);
   } finally {
     note.mockRestore();
   }
