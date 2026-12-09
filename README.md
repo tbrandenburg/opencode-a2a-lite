@@ -604,7 +604,7 @@ bun src/cli.ts --workspace /absolute/path/to/trusted/workspace --port 0
 | `make demo`                                                            | Isolated official A2A CLI two-turn smoke (**live, billable**)                                                            |
 | `make e2e`                                                             | Production live-model acceptance (**live, billable**)                                                                    |
 | `TCK_DIR=/absolute/path/to/pinned/a2a-tck make e2e-tck`                | Applicable external A2A TCK checks                                                                                       |
-| `make release BUMP=patch`                                              | Check, commit and push tag for npm and GHCR publication and a GitHub release.                                           |
+| `make release BUMP=patch`                                              | Check, commit and push tag for npm and GHCR publication and a GitHub release.                                            |
 | `make clean`                                                           | Remove build, coverage and test results                                                                                  |
 
 CI is configured to check core deterministic tests and installed packaging on Linux and macOS;
