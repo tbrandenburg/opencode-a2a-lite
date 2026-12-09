@@ -6,7 +6,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { supportedOpenCode } from "../src/opencode-version.js";
+import { minimumOpenCode, supportedOpenCode } from "../src/opencode-version.js";
 import { workspaceInUse } from "./smoke-processes.js";
 
 export async function cleanup(root: string, timeoutMs = 5_000) {
@@ -93,7 +93,7 @@ async function configure(root: string, providerFree: boolean) {
   };
   assert(
     supportedOpenCode(command(["--version"]).trim()),
-    "Expected stable OpenCode 2.2.7 or newer",
+    `Expected stable OpenCode ${minimumOpenCode} or newer`,
   );
   // Even service set disabled stops a discovered service. Seed an owned, bind-checked
   // port before that command, so discovery cannot fall back to a shared default port.
