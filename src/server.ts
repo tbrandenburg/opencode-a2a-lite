@@ -251,13 +251,15 @@ export function createGateway(options: ServerOptions, retryInheritedRole = false
         // SDK 1.3 has no public RequestContextBuilder; routing remains SDK-owned.
         const send = handler.sendMessage.bind(handler);
         handler.sendMessage = (request, context) => {
-          if (context.tenant || request.tenant) throw new RequestMalformedError("Tenant routing is not supported");
+          if (context.tenant || request.tenant)
+            throw new RequestMalformedError("Tenant routing is not supported");
           context.state.set(EXPLICIT_CONTEXT, Boolean(request.message?.contextId));
           return send(request, context);
         };
         const stream = handler.sendMessageStream.bind(handler);
         handler.sendMessageStream = (request, context) => {
-          if (context.tenant || request.tenant) throw new RequestMalformedError("Tenant routing is not supported");
+          if (context.tenant || request.tenant)
+            throw new RequestMalformedError("Tenant routing is not supported");
           context.state.set(EXPLICIT_CONTEXT, Boolean(request.message?.contextId));
           return stream(request, context);
         };
