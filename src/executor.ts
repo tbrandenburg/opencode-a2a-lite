@@ -14,6 +14,7 @@ import { createPermissionDesk } from "./permission-desk.js";
 import { parseAnswer, type PermissionRequest } from "./permission.js";
 import { conversationEvent } from "./conversation.js";
 import { resumeRefusal, wantedReplay, wantedSession } from "./resume.js";
+import type { ContextStore } from "./context-store.js";
 
 export type ExecutorBridge = Pick<
   ReturnType<typeof createAcpBridge>,
@@ -29,6 +30,7 @@ export interface ExecutorOptions {
   permissions?: "ask";
   permissionTimeoutMs?: number;
   resume?: boolean;
+  contextStore?: ContextStore;
 }
 
 export const ACTIVITY_EXTENSION = "urn:opencode-a2a-lite:activity:v1";
@@ -68,7 +70,10 @@ export function createAgentExecutor(
 ): AgentExecutor {
   const maximum = options.maxContexts ?? 100;
   if (!Number.isSafeInteger(maximum) || maximum < 1) throw new Error("Invalid context capacity");
-  const sessions = new Map<string, string>();
+  const sessions = options.contextStore?.snapshot() ?? new Map<string, string>();
+  if (sessions.size > maximum) throw new Error("Persisted contexts exceed context capacity");
+  if (options.contextStore && !options.resume) throw new Error("Context persistence requires resume");
+  const unattached = new Set(sessions.keys());
   const desk = createPermissionDesk(options.permissionTimeoutMs ?? 120_000);
   type Active = {
     taskId: string;
@@ -284,7 +289,9 @@ export function createAgentExecutor(
     if (!existing && sessions.size >= maximum) {
       finish(
         TaskState.TASK_STATE_FAILED,
-        "Context capacity reached; restart the gateway to clear contexts",
+        options.contextStore
+          ? "Context capacity reached; persistent contexts are not evicted automatically"
+          : "Context capacity reached; restart the gateway to clear contexts",
       );
       return;
     }
@@ -294,13 +301,15 @@ export function createAgentExecutor(
     active = record;
     status(TaskState.TASK_STATE_WORKING);
     try {
-      const resuming = wanted && "id" in wanted && !existing ? wanted.id : undefined;
-      const sessionId =
-        existing ??
-        (resuming
-          ? await attachSession(resuming, ask.replay === true)
-          : (await bridge.newSession()).sessionId);
+      // Remove the recoverable binding before any new prompt. Never replay an interrupted turn.
+      options.contextStore?.begin(contextId);
+      const restored = existing && unattached.has(contextId) ? existing : undefined;
+      const resuming = restored ?? (wanted && "id" in wanted && !existing ? wanted.id : undefined);
+      const sessionId = resuming
+        ? await attachSession(resuming, ask.replay === true)
+        : (existing ?? (await bridge.newSession()).sessionId);
       if (resuming) meta["opencode.resumed"] = "true";
+      unattached.delete(contextId);
       record.sessionId = sessionId;
       meta["opencode.sessionId"] = sessionId;
       sessions.set(contextId, sessionId);
@@ -336,6 +345,16 @@ export function createAgentExecutor(
       meta["opencode.stopReason"] = response.stopReason;
       if (response.permissionDenied) meta["opencode.permissionDenied"] = "true";
       if (response.stopReason === "end_turn") {
+        try {
+          options.contextStore?.complete(contextId, sessionId);
+        } catch {
+          sessions.delete(contextId);
+          finish(
+            TaskState.TASK_STATE_FAILED,
+            "Context persistence failed after execution; inspect the native session before retrying",
+          );
+          return;
+        }
         finish(TaskState.TASK_STATE_COMPLETED);
         return;
       }
@@ -351,6 +370,7 @@ export function createAgentExecutor(
       sessions.delete(contextId);
       finish(TaskState.TASK_STATE_FAILED, "ACP did not complete the turn");
     } catch (error) {
+      unattached.delete(contextId);
       sessions.delete(contextId);
       // Only gateway-authored phase messages are published; peer diagnostics never are.
       if (!terminal)
