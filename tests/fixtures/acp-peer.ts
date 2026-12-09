@@ -14,7 +14,7 @@ if (process.argv[3] === "--version") {
         : mode === "version-floor"
           ? "2.1.3"
           : mode === "version-newer"
-            ? "2.3.0"
+            ? "2.5.0"
             : mode === "version-prerelease"
               ? "2.3.0-beta.1"
               : "2.2.7";
