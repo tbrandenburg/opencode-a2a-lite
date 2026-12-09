@@ -59,7 +59,9 @@ function blanketViolation(
   if (!blanket) return "unconfirmed";
   const overrides = matching.filter((item) => item.index > blanket.index && item.effect !== wanted);
   if (!overrides.length) return undefined;
-  return overrides.some((item) => item.effect === "allow" || item.effect === "deny" || item.effect === "ask")
+  return overrides.some(
+    (item) => item.effect === "allow" || item.effect === "deny" || item.effect === "ask",
+  )
     ? "conflict"
     : "unconfirmed";
 }
