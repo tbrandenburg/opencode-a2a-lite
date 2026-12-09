@@ -107,7 +107,7 @@ jobs:
 
   inherit-parity:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
@@ -119,20 +119,26 @@ jobs:
           bun-version: "1.4.4"
       - name: Install locked dependencies
         run: make install
-      - name: Install verified OpenCode v2.4.1
+      - name: Install OpenCode v2.5.0 with release-asset digest verification
         run: |
           set -euo pipefail
           tools="$RUNNER_TEMP/opencode-inherit"
           mkdir -p "$tools"
+          release=https://api.github.com/repos/anomalyco/opencode/releases/tags/v2.5.0
+          asset=https://github.com/anomalyco/opencode/releases/download/v2.5.0/opencode-linux-x64.tar.gz
+          digest=$(curl --fail --location --connect-timeout 10 --max-time 60 "$release" |
+            jq -er --arg asset "$asset" '.assets[] | select(.browser_download_url == $asset) | .digest')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "OpenCode release asset digest: $digest"
           curl --fail --location --connect-timeout 10 --max-time 120 \
-            --output "$tools/opencode.tar.gz" \
-            https://github.com/anomalyco/opencode/releases/download/v2.4.1/opencode-linux-x64.tar.gz
-          printf '%s  %s\n' \
-            9ddd18e3faf64eaeccf6a0fcbc96a5c7a14520ae5fd5b61e5be51d894f478b47 \
-            "$tools/opencode.tar.gz" | sha256sum --check
+            --output "$tools/opencode.tar.gz" "$asset"
+          printf '%s  %s\n' "${digest#sha256:}" "$tools/opencode.tar.gz" | sha256sum --check
           tar -xzf "$tools/opencode.tar.gz" -C "$tools" opencode
-          test "$("$tools/opencode" --version)" = "opencode v2.4.1"
+          test "$("$tools/opencode" --version)" = "opencode v2.5.0"
           echo "$tools" >> "$GITHUB_PATH"
       - name: Compare native run with A2A inherited permissions (no provider credentials)
         timeout-minutes: 7
         run: make inherit-smoke
+      - name: Verify capability profiles and persistent-state authority on OpenCode 2.5.0
+        timeout-minutes: 15
+        run: make policy-smoke
