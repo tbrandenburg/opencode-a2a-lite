@@ -134,3 +134,38 @@ jobs:
       - name: Verify capability profiles and persistent-state authority on the pinned OpenCode
         timeout-minutes: 15
         run: make policy-smoke
+
+  runtime-minimum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
+        with:
+          persist-credentials: false
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: Install locked dependencies
+        run: make install
+      - name: Install the verified minimum OpenCode release
+        run: |
+          set -euo pipefail
+          version=$(jq -er .opencodeRuntime.minimum package.json)
+          # The reviewed digest in docs/opencode-runtime-upgrade.md is specific to 2.2.7.
+          test "$version" = 2.2.7
+          tools="$RUNNER_TEMP/opencode-minimum"
+          mkdir -p "$tools"
+          curl --fail --location --connect-timeout 10 --max-time 120 \
+            --output "$tools/opencode.tar.gz" \
+            "https://github.com/anomalyco/opencode/releases/download/v$version/opencode-linux-x64.tar.gz"
+          printf '%s  %s\n' \
+            89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7 \
+            "$tools/opencode.tar.gz" | sha256sum --check
+          tar -xzf "$tools/opencode.tar.gz" -C "$tools" opencode
+          test "$("$tools/opencode" --version)" = "opencode v$version"
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Verify minimum-version gateway startup and discovery (no provider credentials)
+        timeout-minutes: 7
+        run: make runtime-smoke
