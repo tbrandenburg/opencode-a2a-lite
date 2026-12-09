@@ -31,6 +31,7 @@ import { ProbeCleanupError, resolveOpenCode, verifyRuntime } from "./runtime-pro
 import { removeUnusedRuntime } from "./runtime-processes.js";
 import { exceptionNames, loadPolicyFile } from "./policy-file.js";
 import { acquireState } from "./state-dir.js";
+import { openContextStore } from "./context-store.js";
 import { inheritedRole, loadNativeRole, validateRoleOptions } from "./native-role.js";
 import {
   FULL_ACCESS_WARNING,
@@ -360,6 +361,12 @@ export async function launchGateway(options: ServerOptions) {
     const gatewayOptions = { ...options };
     delete gatewayOptions.agent;
     delete gatewayOptions.systemPromptFile;
+    if (state && options.stateDir && options.executor?.resume) {
+      gatewayOptions.executor = {
+        ...options.executor,
+        contextStore: openContextStore(options.stateDir),
+      };
+    }
     gateway = createGateway(
       {
         ...gatewayOptions,
