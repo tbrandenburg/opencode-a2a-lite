@@ -33,8 +33,20 @@ test("context store rejects malformed, nonprivate and aliased mappings", () => {
     for (const value of [
       "{",
       JSON.stringify({ version: 2, bindings: [] }),
-      JSON.stringify({ version: 1, bindings: [["a", "s"], ["b", "s"]] }),
-      JSON.stringify({ version: 1, bindings: [["a", "s"], ["a", "t"]] }),
+      JSON.stringify({
+        version: 1,
+        bindings: [
+          ["a", "s"],
+          ["b", "s"],
+        ],
+      }),
+      JSON.stringify({
+        version: 1,
+        bindings: [
+          ["a", "s"],
+          ["a", "t"],
+        ],
+      }),
       JSON.stringify({ version: 1, bindings: [["", "s"]] }),
     ]) {
       writeFileSync(file, value, { mode: 0o600 });
