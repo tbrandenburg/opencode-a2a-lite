@@ -194,7 +194,8 @@ test("HTTP+JSON uses the same task store, context validation and cancellation as
       .flatMap((artifact: { parts: { text?: string }[] }) => artifact.parts)
       .map((part: { text?: string }) => part.text ?? "")
       .join("");
-    expect(reply).toBe("readylate-cancelled");
+    // The ACP fixture emits a final update on cancel receipt before its prompt settles.
+    expect(reply).toBe("readylate-before-stoplate-cancelled");
   } finally {
     await reader.cancel();
   }
