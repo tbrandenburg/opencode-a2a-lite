@@ -72,7 +72,8 @@ export function createAgentExecutor(
   if (!Number.isSafeInteger(maximum) || maximum < 1) throw new Error("Invalid context capacity");
   const sessions = options.contextStore?.snapshot() ?? new Map<string, string>();
   if (sessions.size > maximum) throw new Error("Persisted contexts exceed context capacity");
-  if (options.contextStore && !options.resume) throw new Error("Context persistence requires resume");
+  if (options.contextStore && !options.resume)
+    throw new Error("Context persistence requires resume");
   const unattached = new Set(sessions.keys());
   const desk = createPermissionDesk(options.permissionTimeoutMs ?? 120_000);
   type Active = {
