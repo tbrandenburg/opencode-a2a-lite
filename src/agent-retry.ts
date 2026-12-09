@@ -63,7 +63,9 @@ export async function verifyAgents(
     } catch (error) {
       if (!(error instanceof AgentPolicyError)) throw error;
       if (retry.stopOnConflict && error.reason === "conflict") {
-        console.error("Private runtime preflight: observed conflicting permission rules (negative probe)");
+        console.error(
+          "Private runtime preflight: observed conflicting permission rules (negative probe)",
+        );
         throw error;
       }
       const wait = Math.min(retry.delayMs * 2 ** (attempt - 1), AGENT_RETRY_DELAY_CAP_MS);
