@@ -30,7 +30,7 @@ for ((attempt=0; attempt<90; attempt++)); do
 done
 [[ $ready =~ ^http://127\.0\.0\.1:[0-9]+/$ ]]
 curl -fsS --max-time 10 "${ready}.well-known/agent-card.json" |
-  jq -e --arg url "$ready" '.supportedInterfaces | any(.url == $url and .protocolVersion == "1.0" and .protocolBinding == "JSONRPC")' >/dev/null
+  jq -e --arg url "$ready" '([.supportedInterfaces[] | select(.url == $url and .protocolVersion == "1.0") | .protocolBinding] | sort) == ["HTTP+JSON","JSONRPC"]' >/dev/null
 docker stop -t 45 "$container" >/dev/null
 test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 0
 echo "Docker smoke passed: gateway $version, OpenCode $runtime, loopback A2A discovery and clean shutdown."
