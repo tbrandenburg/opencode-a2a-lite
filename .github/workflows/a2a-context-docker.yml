@@ -93,7 +93,7 @@ jobs:
           exit 1
       - name: Resume all original A2A contexts after restart via HTTP+JSON
         run: |
-          python3 examples/a2a-contexts/exercise.py continue --binding http --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --binding http --after-restart --receipt "$RUNNER_TEMP/contexts.json"
       - name: Clean up disposable lab
         if: always()
         run: |
