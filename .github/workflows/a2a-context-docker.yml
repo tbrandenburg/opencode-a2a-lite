@@ -1,0 +1,84 @@
+name: A2A context Docker acceptance
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "examples/a2a-contexts/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/a2a-context-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  context-docker:
+    # Live free-model exercise only for branches in this repository, never a fork PR.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
+        with:
+          persist-credentials: false
+      - name: Build gateway with OpenCode 2.5.0
+        run: |
+          docker build --build-arg OPENCODE_VERSION=2.5.0 \
+            -f examples/a2a-contexts/Dockerfile -t opencode-a2a-context-lab .
+      - name: Start isolated lab
+        run: |
+          docker volume create a2a-context-lab-state
+          docker run -d --init --network host --name a2a-context-lab \
+            --mount source=a2a-context-lab-state,target=/lab/state \
+            opencode-a2a-context-lab
+      - name: Wait for initial A2A readiness
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl -fsS --max-time 3 http://127.0.0.1:41241/.well-known/agent-card.json >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' a2a-context-lab)" != true ]; then
+              docker logs --tail 40 a2a-context-lab
+              exit 1
+            fi
+            sleep 4
+          done
+          echo "Gateway did not become ready"
+          docker logs --tail 40 a2a-context-lab
+          exit 1
+      - name: Create three independent A2A contexts
+        run: |
+          python3 examples/a2a-contexts/exercise.py create --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Switch contexts and reconnect clients without restarting
+        run: |
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Restart container with the original volume
+        run: docker restart -t 60 a2a-context-lab
+      - name: Wait for restarted A2A gateway
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl -fsS --max-time 3 http://127.0.0.1:41241/.well-known/agent-card.json >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' a2a-context-lab)" != true ]; then
+              docker logs --tail 40 a2a-context-lab
+              exit 1
+            fi
+            sleep 4
+          done
+          echo "Restarted gateway did not become ready"
+          docker logs --tail 40 a2a-context-lab
+          exit 1
+      - name: Resume all original A2A contexts after restart
+        run: |
+          python3 examples/a2a-contexts/exercise.py continue --receipt "$RUNNER_TEMP/contexts.json"
+      - name: Clean up disposable lab
+        if: always()
+        run: |
+          docker rm -f a2a-context-lab || true
+          docker volume rm a2a-context-lab-state || true
+          rm -f "$RUNNER_TEMP/contexts.json"
