@@ -86,7 +86,10 @@ process (about 1 in 25 calls on a fast host; 1/12 to 5/12 passes on a slow cold 
 accepted but not shown more reliable). Preflight retries only that probe in fresh processes with
 capped exponential backoff until an approximate 180 s monotonic deadline (plus one in-flight probe, itself limited to 120 s) or 10 attempts, honours abort, and
 prints sanitized attempt counts. A deterministic weakening fails every attempt and keeps the policy
-error. Preflight observes one process while the ACP child is another, so in such a window only the
+error. The policy checker distinguishes unconfirmed permissions from observed contradictory rules
+without claiming source provenance. The intentionally conflicting provider-free fixtures stop early
+only for the latter; missing rules still retry and cannot satisfy the negative assertions. Production
+startup and positive probes retain their normal retry budget. Preflight observes one process while the ACP child is another, so in such a window only the
 hard `policies` layer is guaranteed. A red `make
 policy-smoke` should be re-run once before investigating.
 
