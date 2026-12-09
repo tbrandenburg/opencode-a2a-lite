@@ -42,7 +42,11 @@ function matches(pattern: string, value: string) {
 // A blanket rule for the action must end with the required effect, and no later rule that matches
 // the action by exact name or wildcard (for any resource) may differ; otherwise a narrower project
 // rule could re-open it. OpenCode asks when nothing matches.
-function blanketViolation(rules: readonly unknown[], action: string, wanted: string) {
+function blanketViolation(
+  rules: readonly unknown[],
+  action: string,
+  wanted: string,
+): AgentPolicyViolation | undefined {
   const matching = rules.flatMap((item, index) =>
     record(item) &&
     typeof item.action === "string" &&
@@ -55,13 +59,17 @@ function blanketViolation(rules: readonly unknown[], action: string, wanted: str
   if (!blanket) return "unconfirmed";
   const overrides = matching.filter((item) => item.index > blanket.index && item.effect !== wanted);
   if (!overrides.length) return undefined;
-  return overrides.some((item) => ["allow", "deny", "ask"].includes(String(item.effect)))
+  return overrides.some((item) => item.effect === "allow" || item.effect === "deny" || item.effect === "ask")
     ? "conflict"
     : "unconfirmed";
 }
 
 // Last matching rule decides; an agent-level deny after an exception therefore wins.
-function exceptionViolation(rules: readonly unknown[], action: string, resource: string) {
+function exceptionViolation(
+  rules: readonly unknown[],
+  action: string,
+  resource: string,
+): AgentPolicyViolation | undefined {
   const found = rules.filter(
     (item) =>
       record(item) &&
