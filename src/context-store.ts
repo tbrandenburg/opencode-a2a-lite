@@ -15,8 +15,10 @@ import { StartupError } from "./startup-error.js";
 import { requireOwnedPrivate } from "./trusted-path.js";
 
 const limit = 1024 * 1024;
-const validId = (id: unknown): id is string =>
-  typeof id === "string" && id.length > 0 && id.length <= 1024 && !/[\x00-\x1f\x7f]/.test(id);
+function validId(id: unknown): id is string {
+  if (typeof id !== "string" || id.length === 0 || id.length > 1024) return false;
+  return !/[\x00-\x1f\x7f]/.test(id);
+}
 
 export interface ContextStore {
   snapshot(): Map<string, string>;
@@ -50,8 +52,8 @@ export function openContextStore(directory: string): ContextStore {
       for (const pair of value.bindings as unknown[]) {
         if (!Array.isArray(pair) || pair.length !== 2) throw fail();
         const [context, session]: unknown[] = pair;
-        if (!validId(context) || !validId(session) || bindings.has(context) || sessions.has(session))
-          throw fail();
+        if (!validId(context) || !validId(session)) throw fail();
+        if (bindings.has(context) || sessions.has(session)) throw fail();
         bindings.set(context, session);
         sessions.add(session);
       }
@@ -106,8 +108,10 @@ export function openContextStore(directory: string): ContextStore {
     },
     complete(contextId, sessionId) {
       if (!validId(contextId) || !validId(sessionId)) throw new Error("Invalid context binding");
-      if ([...bindings].some(([context, session]) => context !== contextId && session === sessionId))
-        throw new Error("Duplicate context binding");
+      for (const [context, session] of bindings) {
+        if (context !== contextId && session === sessionId)
+          throw new Error("Duplicate context binding");
+      }
       const next = new Map(bindings);
       next.set(contextId, sessionId);
       replace(next);
