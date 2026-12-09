@@ -228,21 +228,22 @@ prepare_workspace() {
 }
 
 require_runtime() {
-  local tool key version major minor patch
+  local tool key version minimum
   for tool in bun opencode curl timeout setsid; do
     command -v "$tool" >/dev/null || die "Missing $tool."
   done
   bun=$(command -v bun)
   opencode=$(command -v opencode)
   [[ $("$bun" --version) == 1.4.4 ]] || die 'Expected Bun 1.4.4.'
-  if ! version=$("$opencode" --version); then die 'Could not read OpenCode version; expected stable OpenCode >=2.2.7.'; fi
+  minimum=$(jq -er .opencodeRuntime.minimum "$repo/package.json") || die 'Missing OpenCode minimum version.'
+  [[ $minimum =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    die 'Invalid OpenCode minimum version.'
+  if ! version=$("$opencode" --version); then die "Could not read OpenCode version; expected stable OpenCode >=$minimum."; fi
   [[ $version =~ ^opencode\ v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
-    die 'Expected stable OpenCode >=2.2.7.'
-  major=$((10#${BASH_REMATCH[1]}))
-  minor=$((10#${BASH_REMATCH[2]}))
-  patch=$((10#${BASH_REMATCH[3]}))
-  (( major > 2 || (major == 2 && minor > 2) || (major == 2 && minor == 2 && patch >= 7) )) ||
-    die 'Expected stable OpenCode >=2.2.7.'
+    die "Expected stable OpenCode >=$minimum."
+  jq -en --arg actual "${version#opencode v}" --arg minimum "$minimum" \
+    '($actual | split(".") | map(tonumber)) >= ($minimum | split(".") | map(tonumber))' >/dev/null ||
+    die "Expected stable OpenCode >=$minimum."
   [[ ! -e /etc/opencode && ! -L /etc/opencode ]] || die 'Managed OpenCode settings require separate review.'
   read -ra forward <<<"${TEAM_PASS_ENV:-OPENAI_API_KEY}"
   for key in "${forward[@]}"; do
