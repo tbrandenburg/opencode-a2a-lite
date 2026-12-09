@@ -12,25 +12,27 @@ PRs labeled `live-a2a-contexts`. Superseded runs are canceled; ordinary PR check
 not require a live model.
 
 After the opt-in live acceptance passes, CI publishes the exact tested Linux
-amd64 image to GHCR as `ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab`.
+amd64 image to GHCR as `ghcr.io/tbrandenburg/opencode-a2a-lite`.
 For a PR, use `pr-125` (replace 125 with the PR number) or the commit-specific
 `sha-<tested-commit>` tag. The workflow summary records the registry digest
 for reproducible pulls. Registry visibility and access are controlled in
 GitHub Packages; authenticate to GHCR if the package is private.
 
 ```sh
-docker pull ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab:pr-125
-docker tag ghcr.io/tbrandenburg/opencode-a2a-lite-context-lab:pr-125 opencode-a2a-context-lab
+docker pull ghcr.io/tbrandenburg/opencode-a2a-lite:pr-125
+docker tag ghcr.io/tbrandenburg/opencode-a2a-lite:pr-125 opencode-a2a-lite
 ```
 
-This is a pre-release lab image, not a stable package release or a general
-production deployment. No credentials, receipt or native session state are
-included in the published image.
+The PR tag is a pre-release build of the reusable gateway image. The image
+runs as the unprivileged `node` user, defaults to read-only access and loopback,
+and does not enable resume or configure a model by default. No credentials,
+receipt or native session state are included. The lab selects its test model
+and opts into resume at runtime.
 
 Alternatively, from a clean checkout at the repository root, build the image:
 
 ```sh
-docker build -f examples/a2a-contexts/Dockerfile -t opencode-a2a-context-lab .
+docker build -t opencode-a2a-lite .
 ```
 
 OpenCode is pinned to 2.5.0 (override with `--build-arg OPENCODE_VERSION=2.4.1`
@@ -45,8 +47,10 @@ The gateway binds to loopback only. On a trusted Linux host with free port
 ```sh
 docker volume create a2a-context-lab-state
 docker run -d --init --network host --name a2a-context-lab \
-  --mount source=a2a-context-lab-state,target=/lab/state \
-  opencode-a2a-context-lab
+  --mount source=a2a-context-lab-state,target=/state \
+  --mount type=bind,source="$PWD/examples/a2a-contexts/opencode.json",target=/workspace/opencode.json,readonly \
+  opencode-a2a-lite --workspace /workspace --port 41241 --access read \
+  --enable resume --state-dir /state --no-env --prompt-timeout 120s
 ```
 
 Host networking is deliberately used so the outside client can reach the
