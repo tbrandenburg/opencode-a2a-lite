@@ -304,10 +304,12 @@ export function createAgentExecutor(
       // Remove the recoverable binding before any new prompt. Never replay an interrupted turn.
       options.contextStore?.begin(contextId);
       const restored = existing && unattached.has(contextId) ? existing : undefined;
-      const resuming = restored ?? (wanted && "id" in wanted && !existing ? wanted.id : undefined);
-      const sessionId = resuming
-        ? await attachSession(resuming, ask.replay === true)
-        : (existing ?? (await bridge.newSession()).sessionId);
+      const requested = wanted && "id" in wanted ? wanted.id : undefined;
+      const resuming = restored ?? (existing ? undefined : requested);
+      let sessionId: string;
+      if (resuming) sessionId = await attachSession(resuming, ask.replay === true);
+      else if (existing) sessionId = existing;
+      else sessionId = (await bridge.newSession()).sessionId;
       if (resuming) meta["opencode.resumed"] = "true";
       unattached.delete(contextId);
       record.sessionId = sessionId;
