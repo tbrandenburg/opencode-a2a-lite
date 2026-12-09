@@ -360,7 +360,12 @@ OpenCode diagnostic is never published.
 ### Continue an existing session
 
 By default each new conversation gets a new OpenCode session, and a follow-up only works while the
-gateway keeps that context in memory. With `--enable resume` a client can continue **any existing
+gateway keeps that context in memory. With both `--state-dir` and `--enable resume`, completed
+contexts can also be continued after a restart using only their original A2A `contextId`.
+The mapping is workspace-bound; old tasks and interrupted turns are not recovered.
+See the [black-box Docker exercise](examples/a2a-contexts/README.md).
+
+With `--enable resume` a client can also continue **any existing
 session in the gateway's runtime state for that workspace**:
 
 ```sh
@@ -535,8 +540,10 @@ newlines. A new conversation omits `contextId`; follow-ups pass the returned
 reusing the ACP session for that context.
 
 - Exactly one prompt is active globally; another request fails busy without a queue.
-- Contexts/tasks live in memory. Default context capacity is 100; restarting clears
-  them. No durable recovery, multi-tenancy or parallel model execution.
+- Tasks live in memory. Contexts are in memory by default (capacity 100); with
+  `--state-dir` and `--enable resume`, completed context bindings survive restart,
+  count toward that capacity and are not evicted automatically. No durable task
+  recovery, multi-tenancy or parallel model execution.
 - Only ACP `end_turn` means completed; confirmed `cancelled` means canceled.
   Errors and other stop reasons fail the task without publishing private diagnostics.
 - Permission requests are rejected unless `--enable approve` is set and a client answers.
