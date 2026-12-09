@@ -8,7 +8,12 @@ import manifest from "../package.json" with { type: "json" };
 import { A2A_PROTOCOL_VERSION, AGENT_CARD_PATH, type AgentCard } from "@a2a-js/sdk";
 import { defaultServerCallContextBuilder, type AgentExecutor } from "@a2a-js/sdk/server";
 import { RequestMalformedError } from "@a2a-js/sdk/errors";
-import { agentCardHandler, jsonRpcHandler, restHandler, UserBuilder } from "@a2a-js/sdk/server/express";
+import {
+  agentCardHandler,
+  jsonRpcHandler,
+  restHandler,
+  UserBuilder,
+} from "@a2a-js/sdk/server/express";
 import { browserAccess, browserOrigins } from "./browser-access.js";
 import { createAcpBridge, type AcpBridgeOptions } from "./acp-client.js";
 import { MissingNativeRoleError } from "./acp-role.js";
