@@ -68,7 +68,8 @@ export function openContextStore(directory: string): ContextStore {
   function replace(next: Map<string, string>) {
     if (unhealthy) throw new Error("Context persistence unavailable");
     const content = JSON.stringify({ version: 1, bindings: [...next] });
-    if (Buffer.byteLength(content) > limit) throw new Error("Context persistence capacity exceeded");
+    if (Buffer.byteLength(content) > limit)
+      throw new Error("Context persistence capacity exceeded");
     const temp = join(directory, `contexts.${randomUUID()}.tmp`);
     let created = false;
     try {
