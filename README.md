@@ -96,7 +96,7 @@ into a new private directory outside any repository with ancestor OpenCode confi
 Use mode 0700, trusted non-symlinked ancestors and operator-owned policy files that are
 not group/world-writable. The example uses a free remote model: use only public or synthetic
 topics. Build the companion revision and this gateway revision; these flags are not available
-in gateway 0.9.2. The documented native runtime pair is Bun 1.4.4 and OpenCode 2.4.1.
+in gateway 0.9.2. The current recommended runtime pair is Bun 1.4.4 and OpenCode 2.5.0; the native-role evidence below was recorded on 2.4.1.
 
 From that directory, start the separate Agentiplex daemon (`agentiplexd --mcp --storage data`)
 and wait for its ready log. In three other terminals, each in the same private directory:
@@ -132,10 +132,12 @@ No middleware registration, scheduling or tool approval is performed by the gate
 
 ## Requirements
 
-- Linux, **Bun 1.4.4**, and stable
-  **`opencode` v2.2.7 or newer** on `PATH` (full live acceptance recorded on
+- Linux, **Bun 1.4.4**, and **OpenCode 2.5.0** recommended on `PATH`.
+  The minimum admitted stable version remains **2.2.7** (full live acceptance recorded on
   Linux with 2.2.7; a two-turn macOS live demo passed with 2.3.0). Capability profiles: provider-free
   `make policy-smoke` passed on 2.2.7 and 2.3.2; their live acceptance ran on 2.3.2 only.
+  The external A2A context-switching and restart-recovery exercise passed with OpenCode 2.5.0;
+  see [the Docker exercise](examples/a2a-contexts/README.md) for its narrower evidence scope.
 - An explicitly trusted workspace and reviewed OpenCode provider, model, tools,
   plugins, MCP servers and configuration.
 - The separate [official A2A CLI](https://github.com/a2aproject/a2a-cli)
@@ -332,7 +334,7 @@ Run the compiled CLI with `make run ARGS='--access edit'` from the trusted direc
 
 `@tbrandenburg/opencode-a2a-lite` is published on npm (see [Quick start](#quick-start)).
 Pin a version with `@x.y.z` instead of `@latest`. The package requires Node.js 22 or
-newer to use `npx`, plus Bun 1.4.4 and OpenCode 2.2.7 or newer on `PATH`. `bunx` can
+newer to use `npx`, plus Bun 1.4.4 and OpenCode 2.5.0 (minimum stable 2.2.7) on `PATH`. `bunx` can
 be used instead of `npx` where Bun is installed. Inside a checkout of this repository
 `npx` can fail with `opencode-a2a-lite: not found`; run it from another directory. See [distribution and release policy](docs/distribution.md) for
 verification scope and release details.
