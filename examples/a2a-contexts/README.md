@@ -1,10 +1,10 @@
 # Black-box A2A context continuity lab (Linux Docker)
 
-Exercise the checked-out gateway through standard A2A 1.0 HTTP JSON-RPC only.
+Exercise the checked-out gateway through standard A2A 1.0 JSON-RPC and HTTP+JSON only.
 The external Python 3 client does not call Docker, OpenCode, ACP, read the
 container filesystem, or send OpenCode-specific metadata. It uses distinct
 synthetic markers in three contexts and checks exact recall, stable context IDs,
-new task IDs, task retrieval and unknown-context rejection. This is a manual
+new task IDs, cross-binding task retrieval and unknown-context rejection. This is a manual
 live-model acceptance, not provider-free CI evidence.
 
 GitHub Actions also runs the lab on explicit workflow dispatch or on same-repository
@@ -36,9 +36,8 @@ docker build -t opencode-a2a-lite .
 ```
 
 OpenCode is pinned to 2.5.0 (override with `--build-arg OPENCODE_VERSION=2.4.1`
-or 2.3.2 for comparison). The newer versions have not yet passed the existing
-persistent-state authority-schema acceptance; a preflight failure is a test
-failure, not a reason to bypass policy checks. Big Pickle is a remote model;
+or 2.3.2 for comparison). OpenCode 2.5.0 has passed the provider-free persistent-state policy checks;
+a preflight failure is still a test failure, not a reason to bypass policy checks. Big Pickle is a remote model;
 availability and exact recall are not guaranteed. Use only synthetic inputs.
 
 The gateway binds to loopback only. On a trusted Linux host with free port
@@ -69,9 +68,9 @@ in a separate client invocation; then repeat without restarting the container:
 
 ```sh
 receipt_dir=$(mktemp -d)
-python3 examples/a2a-contexts/exercise.py create --receipt "$receipt_dir/contexts.json"
-python3 examples/a2a-contexts/exercise.py continue --receipt "$receipt_dir/contexts.json"
-python3 examples/a2a-contexts/exercise.py continue --receipt "$receipt_dir/contexts.json"
+python3 examples/a2a-contexts/exercise.py create --binding rpc --receipt "$receipt_dir/contexts.json"
+python3 examples/a2a-contexts/exercise.py continue --binding http --receipt "$receipt_dir/contexts.json"
+python3 examples/a2a-contexts/exercise.py continue --binding rpc --receipt "$receipt_dir/contexts.json"
 ```
 
 Every follow-up sends the original `contextId` and a new `messageId`. No old
@@ -84,7 +83,7 @@ Optional separate restart acceptance (with the same volume and workspace):
 docker restart -t 60 a2a-context-lab
 # Wait for the card to become available again before continuing.
 curl -fsS http://127.0.0.1:41241/.well-known/agent-card.json
-python3 examples/a2a-contexts/exercise.py continue --receipt "$receipt_dir/contexts.json"
+python3 examples/a2a-contexts/exercise.py continue --binding http --receipt "$receipt_dir/contexts.json"
 ```
 
 Completed context IDs should remain stable. Old task history is not durable;
