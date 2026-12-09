@@ -18,7 +18,9 @@ function publish(mode: string, latest = "1.2.3") {
     writeFileSync(join(directory, "summary"), "");
     writeFileSync(join(directory, "scripts/docker-smoke.sh"), 'echo smoke >> "$CALLS"\n');
     writeFileSync(join(bin, "git"), "#!/bin/bash\necho revision\n", { mode: 0o700 });
-    writeFileSync(join(bin, "npm"), '#!/bin/bash\necho "$TEST_LATEST"\n', { mode: 0o700 });
+    writeFileSync(join(bin, "npm"), '#!/bin/bash\nprintf \'"%s"\\n\' "$TEST_LATEST"\n', {
+      mode: 0o700,
+    });
     writeFileSync(
       join(bin, "docker"),
       `#!/bin/bash
