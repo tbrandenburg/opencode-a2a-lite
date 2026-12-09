@@ -1,5 +1,9 @@
+import manifest from "../package.json" with { type: "json" };
+
 const stable = /^opencode v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const floor = [2, 2, 7] as const;
+export const minimumOpenCode = manifest.opencodeRuntime.minimum;
+export const recommendedOpenCode = manifest.opencodeRuntime.recommended;
+const floor = minimumOpenCode.split(".").map(Number);
 
 export function supportedOpenCode(output: string): boolean {
   const match = stable.exec(output);
