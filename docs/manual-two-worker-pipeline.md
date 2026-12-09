@@ -45,7 +45,7 @@ resend an uncertain submission without a handle. Deadlines, poll spacing and the
 Make one baseline attempt; on a failure or undocumented essential step, clean up,
 record the gap, and stop without a corrective live run.
 
-Use Linux, Python 3, Bash, tmux, jq, curl, GNU timeout, Bun **1.4.4**, stable OpenCode **2.2.7 or newer**, and
+Use Linux, Python 3, Bash, tmux, jq, curl, GNU timeout, Bun **1.4.4**, OpenCode **2.5.0** recommended (minimum stable 2.2.7), and
 the existing **openai/gpt-6-luna** smoke model with `OPENAI_API_KEY` present in the
 launch environment. This model is selected explicitly below, as in the repository's
 [isolation probe](/scripts/acp-smoke-config.ts); a different global model is irrelevant.
