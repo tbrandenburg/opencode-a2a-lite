@@ -18,6 +18,11 @@ import { join } from "node:path";
 import { createRuntimeEnvironment } from "../src/runtime-environment.js";
 import type { PolicyProfile } from "../src/runtime-policy.js";
 import { resolveOpenCode, verifyRuntime } from "../src/runtime-probes.js";
+import { AGENT_RETRY } from "../src/agent-retry.js";
+import { AgentPolicyError } from "../src/runtime-policy-check.js";
+
+const expectedConflict = (error: unknown) =>
+  error instanceof AgentPolicyError && error.reason === "conflict";
 import { removeUnusedRuntime } from "../src/runtime-processes.js";
 import { scriptedModel, type Call } from "../tests/fixtures/scripted-model.js";
 
@@ -82,7 +87,9 @@ async function drive(profile: PolicyProfile, calls: Call[], project: Project = {
     }),
   );
   const executable = resolveOpenCode(runtime.env.PATH!);
-  const preflight = () =>
+  // These fixtures deliberately configure a policy conflict. Keep full retries for valid
+  // configurations; negative checks stop early only on an observed conflicting rule.
+  const preflight = (expectRejection = false) =>
     verifyRuntime({
       executable,
       cwd: workspace,
@@ -90,6 +97,7 @@ async function drive(profile: PolicyProfile, calls: Call[], project: Project = {
       root,
       policy: profile,
       signal: new AbortController().signal,
+      ...(expectRejection ? { agentRetry: { ...AGENT_RETRY, stopOnConflict: true } } : {}),
     });
   const run = async () => {
     const child = Bun.spawn([executable, "--standalone", "run", "--format", "json", "go"], {
@@ -162,7 +170,7 @@ async function readOnly(hostile: boolean) {
   );
   hits = 0;
   try {
-    if (hostile) await assert.rejects(probe.preflight(), /capability policy/);
+    if (hostile) await assert.rejects(probe.preflight(true), expectedConflict);
     else await probe.preflight();
     const out = await probe.run();
     const by = (tool: string, index = 0) => out.filter((item) => item.tool === tool)[index];
@@ -266,7 +274,7 @@ async function fullAccess() {
       agents: { build: { permissions: [{ action: "shell", resource: "*", effect }] } },
     });
     try {
-      await assert.rejects(weakened.preflight(), /capability policy/);
+      await assert.rejects(weakened.preflight(true), expectedConflict);
     } finally {
       await weakened.finish();
     }
@@ -284,7 +292,7 @@ async function supervised() {
     const rejected = await asked.run();
     assert(denied(rejected[0]) && /cannot ask/.test(rejected[0]?.text ?? ""));
     assert(!existsSync(asked.file("SHELL.txt")));
-    await assert.rejects(hijacked.preflight(), /capability policy/);
+    await assert.rejects(hijacked.preflight(true), expectedConflict);
     const ran = await hijacked.run();
     assert.equal(ran[0]?.status, "completed");
     assert(existsSync(hijacked.file("SHELL.txt")));
@@ -316,7 +324,7 @@ async function projectOverrides(profile: PolicyProfile) {
       only(action, resource),
     );
     try {
-      await assert.rejects(probe.preflight(), /capability policy/, `${action} ${resource}`);
+      await assert.rejects(probe.preflight(true), expectedConflict, `${action} ${resource}`);
     } finally {
       await probe.finish();
     }

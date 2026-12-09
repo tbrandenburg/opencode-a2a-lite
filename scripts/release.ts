@@ -94,7 +94,7 @@ function release(option: string): void {
   }
   command(["git", "tag", "-a", tag, "-m", `Release ${tag}`]);
   console.log(
-    `Pushing ${tag}; the publish workflow will publish to npm and create the GitHub release.`,
+    `Pushing ${tag}; the publish workflow will publish to npm and GHCR and create the GitHub release.`,
   );
   command(["git", "push", "--atomic", "origin", `HEAD:refs/heads/${branch}`, `refs/tags/${tag}`]);
   console.log(`Monitor the publish workflow for ${tag}; retain the commit and tag if it fails.`);

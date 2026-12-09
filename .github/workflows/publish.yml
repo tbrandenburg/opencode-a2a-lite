@@ -7,6 +7,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/publish.yml"
+      - "Dockerfile"
+      - "scripts/docker-smoke.sh"
+      - "scripts/docker-publish.sh"
+      - "package.json"
+      - "bun.lock"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -15,7 +20,7 @@ on:
         default: true
 
 concurrency:
-  group: publish-${{ github.workflow }}-${{ github.ref }}
+  group: publish-${{ github.event_name == 'pull_request' && github.ref || github.repository }}
   cancel-in-progress: false
 
 permissions:
@@ -39,13 +44,28 @@ jobs:
       - run: make package-smoke
       - run: npm pack --dry-run
 
+  docker-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify release image without publishing
+        run: |
+          docker build --platform linux/amd64 -t opencode-a2a-lite:release-test .
+          bash scripts/docker-smoke.sh opencode-a2a-lite:release-test
+
   publish:
     if: github.event_name != 'pull_request'
     needs: validate
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +91,10 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
+          [[ $VERSION =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Release requires a stable x.y.z version."
+            exit 1
+          }
           TAG="v${VERSION}"
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             DRY_RUN="$INPUT_DRY_RUN"
@@ -80,20 +104,40 @@ jobs:
             echo "::error::Tag does not match package.json version $TAG."
             exit 1
           fi
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run; no release tag is required."
+          elif git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)" || {
               echo "::error::HEAD does not match $TAG."
               exit 1
             }
-          elif [ "$DRY_RUN" != "true" ]; then
+          else
             echo "::error::Tag $TAG not found."
             exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ]; then
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "::error::Release commit must be reachable from the default branch."
+              exit 1
+            }
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
       - run: make install
+      - name: Build and verify the release container
+        run: |
+          version=$(node -p "require('./package.json').version")
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.description=OpenCode A2A gateway (Linux amd64)" \
+            -t opencode-a2a-lite:release-test .
+          bash scripts/docker-smoke.sh opencode-a2a-lite:release-test
       - name: Pack release artifact and check registry version
         id: artifact
+        env:
+          DRY_RUN: ${{ steps.vars.outputs.dry_run }}
         run: |
           set -euo pipefail
           artifact_dir="$(mktemp -d)"
@@ -102,7 +146,9 @@ jobs:
           integrity="$(node -e 'process.stdout.write(JSON.parse(process.argv[1])[0].integrity)' "$pack_json")"
           name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
-          if published_integrity="$(npm view "$name@$version" dist.integrity 2>/dev/null)"; then
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "skip_publish=false" >> "$GITHUB_OUTPUT"
+          elif published_integrity="$(npm view "$name@$version" dist.integrity 2>/dev/null)"; then
             if [ "$integrity" != "$published_integrity" ]; then
               echo "::error::Registry already has $name@$version with different package integrity."
               exit 1
@@ -124,8 +170,18 @@ jobs:
           elif [ "$DRY_RUN" = "true" ]; then
             npm publish --access public --dry-run "$ARTIFACT"
           else
-            npm publish --access public "$ARTIFACT"
+            name=$(node -p "require('./package.json').name")
+            version=$(node -p "require('./package.json').version")
+            latest=$(npm view "$name" dist-tags.latest --prefer-online)
+            # Unpublished older versions must not move the stable npm channel backwards.
+            node -e 'const [next, current] = process.argv.slice(1).map(v => { if (!/^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/.test(v)) process.exit(1); return v.split(".").map(BigInt); }); for (let i=0;i<3;i++) if (next[i] !== current[i]) process.exit(next[i] > current[i] ? 0 : 1); process.exit(1);' "$version" "$latest"
+            npm publish --access public --tag latest "$ARTIFACT"
           fi
+      - name: Publish stable container to GHCR
+        if: steps.vars.outputs.dry_run == 'false'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: bash scripts/docker-publish.sh opencode-a2a-lite:release-test
       - name: Create GitHub Release
         if: steps.vars.outputs.dry_run == 'false'
         env:

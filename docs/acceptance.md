@@ -93,9 +93,11 @@ process: about 1 in 25 calls on a fast host, and 1/12 to 5/12 passes on a slow 2
 cold private dirs (#93; 2.4.1 measured 3/12, not better). Probes can take 10-36 s there. Preflight
 therefore retries only the `debug agents` probe in fresh processes with capped exponential backoff
 (250 ms doubling to 4 s) until an approximate 180 s monotonic deadline (plus one in-flight probe, itself limited to 120 s) or 10 attempts, honours abort, and prints
-a sanitized note when a retry was needed. A deterministic weakening fails every attempt; the final
-log line says the check is known to be intermittent and how many attempts none of which reported the
-private policy. Preflight observes one process while the ACP child is another, so in such a window
+a sanitized note when a retry was needed. Exhausted retries report that required permissions
+could not be confirmed, without assuming that a transient omission caused the mismatch.
+The provider-free negative fixtures stop on an observed required rule followed by a contradictory
+rule; they do not count missing or incomplete rules as a successful negative test. Positive
+fixtures and production startup keep the full retry budget. Preflight observes one process while the ACP child is another, so in such a window
 only the hard `policies` layer is guaranteed. A red `make
 policy-smoke` should be re-run once before investigating.
 

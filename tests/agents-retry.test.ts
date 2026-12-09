@@ -105,7 +105,7 @@ linux("a permanently weakened answer fails closed and reports the attempt count"
     await expect(probe.verify()).rejects.toThrow(/capability policy was dropped/);
     expect(probe.calls()).toBe(4);
     expect(note).toHaveBeenCalledWith(
-      expect.stringMatching(/known to be intermittent.*4 attempt\(s\).*none reported/),
+      expect.stringMatching(/4 agent check attempt\(s\).*did not confirm the required permissions/),
     );
   } finally {
     note.mockRestore();
@@ -123,7 +123,7 @@ linux("the deadline stops retrying before the attempt cap", async () => {
     expect(probe.calls()).toBeLessThan(50);
     expect(note).toHaveBeenCalledWith(
       expect.stringMatching(
-        new RegExp(`known to be intermittent.*${probe.calls()} attempt\\(s\\)`),
+        new RegExp(`${probe.calls()} agent check attempt\\(s\\).*did not confirm`),
       ),
     );
   } finally {
@@ -218,6 +218,81 @@ test("a weakened answer on a fast probe still reports the policy failure", async
         () => 300,
       ),
     ).rejects.toThrow(/capability policy was dropped/);
+  } finally {
+    note.mockRestore();
+  }
+});
+
+const conflictingRules = JSON.stringify([
+  {
+    name: "build",
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "execute", resource: "code", effect: "allow" },
+    ],
+  },
+]);
+const completeRules = JSON.stringify([
+  { name: "build", permissions: [{ action: "*", resource: "*", effect: "deny" }] },
+]);
+
+test("negative probes retry unconfirmed policy but stop at an observed conflict", async () => {
+  const note = spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  try {
+    await expect(
+      verifyAgents(
+        async () => (++calls === 1 ? "[]" : conflictingRules),
+        "read-only",
+        undefined,
+        new AbortController().signal,
+        { ...fast, stopOnConflict: true },
+      ),
+    ).rejects.toMatchObject({ reason: "conflict" });
+    expect(calls).toBe(2);
+    expect(note).toHaveBeenCalledWith(
+      "Private runtime preflight: observed conflicting permission rules (negative probe)",
+    );
+  } finally {
+    note.mockRestore();
+  }
+});
+
+test("normal startup retains the full retry behavior even for an observed conflict", async () => {
+  const note = spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  try {
+    await verifyAgents(
+      async () => (++calls === 1 ? conflictingRules : completeRules),
+      "read-only",
+      undefined,
+      new AbortController().signal,
+      fast,
+    );
+    expect(calls).toBe(2);
+    expect(note).toHaveBeenCalledWith(expect.stringMatching(/passed on attempt 2$/));
+  } finally {
+    note.mockRestore();
+  }
+});
+
+test("negative probes never treat missing permissions as an observed conflict", async () => {
+  const note = spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  try {
+    await expect(
+      verifyAgents(
+        async () => {
+          calls += 1;
+          return "[]";
+        },
+        "read-only",
+        undefined,
+        new AbortController().signal,
+        { ...fast, maxAttempts: 2, stopOnConflict: true },
+      ),
+    ).rejects.toMatchObject({ reason: "unconfirmed" });
+    expect(calls).toBe(2);
   } finally {
     note.mockRestore();
   }

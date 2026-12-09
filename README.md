@@ -130,6 +130,22 @@ Review the returned verdict and actual notes; a card or completed delivery alone
 prove collaboration. This is a documented launch procedure, not a recorded successful live run.
 No middleware registration, scheduling or tool approval is performed by the gateway.
 
+## Container image
+
+Stable releases publish a Linux amd64 image to GitHub Container Registry with
+the same version as the npm package. `latest` tracks the stable npm release
+after successful image publication; preview builds use separate PR/commit tags.
+
+```sh
+docker pull ghcr.io/tbrandenburg/opencode-a2a-lite:latest
+```
+
+Use a trusted Linux host and workspace, and supply model configuration and
+credentials at runtime. The gateway stays loopback-only and runs as an
+unprivileged user. See [container publication](docs/distribution.md#container-publication)
+and the [Docker exercise](examples/a2a-contexts/README.md). Stable container
+tags are available after the first release with this workflow.
+
 ## Requirements
 
 - Linux, **Bun 1.4.4**, and **OpenCode 2.5.0** recommended on `PATH`.
@@ -588,7 +604,7 @@ bun src/cli.ts --workspace /absolute/path/to/trusted/workspace --port 0
 | `make demo`                                                            | Isolated official A2A CLI two-turn smoke (**live, billable**)                                                            |
 | `make e2e`                                                             | Production live-model acceptance (**live, billable**)                                                                    |
 | `TCK_DIR=/absolute/path/to/pinned/a2a-tck make e2e-tck`                | Applicable external A2A TCK checks                                                                                       |
-| `make release BUMP=patch`                                              | Check, commit and push tag for npm publication and a GitHub release.                                                     |
+| `make release BUMP=patch`                                              | Check, commit and push tag for npm and GHCR publication and a GitHub release.                                            |
 | `make clean`                                                           | Remove build, coverage and test results                                                                                  |
 
 CI is configured to check core deterministic tests and installed packaging on Linux and macOS;

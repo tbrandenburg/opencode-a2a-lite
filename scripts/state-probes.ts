@@ -14,6 +14,11 @@ import { parsePolicyFile, type Exception } from "../src/policy-file.js";
 import { createRuntimeEnvironment } from "../src/runtime-environment.js";
 import type { PolicyProfile } from "../src/runtime-policy.js";
 import { resolveOpenCode, verifyRuntime } from "../src/runtime-probes.js";
+import { AGENT_RETRY } from "../src/agent-retry.js";
+import { AgentPolicyError } from "../src/runtime-policy-check.js";
+
+const expectedConflict = (error: unknown) =>
+  error instanceof AgentPolicyError && error.reason === "conflict";
 import { removeUnusedRuntime } from "../src/runtime-processes.js";
 import { acquireState } from "../src/state-dir.js";
 import { scriptedModel, type Call } from "../tests/fixtures/scripted-model.js";
@@ -70,7 +75,9 @@ async function launch(
     }),
   );
   const executable = resolveOpenCode(runtime.env.PATH!);
-  const preflight = () =>
+  // These fixtures deliberately configure a policy conflict. Keep full retries for valid
+  // configurations; negative checks stop early only on an observed conflicting rule.
+  const preflight = (expectRejection = false) =>
     verifyRuntime({
       executable,
       cwd: workspace,
@@ -80,6 +87,7 @@ async function launch(
       ...(options.exceptions ? { exceptions: options.exceptions } : {}),
       ...(state ? { data: state.data } : {}),
       signal: new AbortController().signal,
+      ...(expectRejection ? { agentRetry: { ...AGENT_RETRY, stopOnConflict: true } } : {}),
     });
   const run = async () => {
     const args = [
@@ -189,7 +197,7 @@ async function named() {
     },
   });
   try {
-    await assert.rejects(denied.preflight(), /capability policy/);
+    await assert.rejects(denied.preflight(true), expectedConflict);
     rmSync(join(workspace, "FX.ping"));
     const out = (await denied.run()).outcomes;
     assert.equal(out[0]?.status, "error");
@@ -215,7 +223,7 @@ async function collision() {
   try {
     const before = (await plain.run()).outcomes;
     assert.equal(before[0]?.status, "error", "outside read is denied without the exception");
-    await assert.rejects(lifted.preflight(), /capability policy/);
+    await assert.rejects(lifted.preflight(true), expectedConflict);
     const after = (await lifted.run()).outcomes;
     assert.equal(after[0]?.status, "completed", "raw exception lifts the outside-read denial");
     assert.match(after[0]?.text ?? "", /outside-secret/);

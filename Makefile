@@ -52,7 +52,7 @@ policy-smoke: ## Probe profiles, operator exceptions and persistent state with r
 	bun scripts/policy-probes.ts
 	bun scripts/state-probes.ts
 
-release: ## Bump, check, commit and push a tag to trigger npm publication and a GitHub release (BUMP=patch|minor|major or VERSION=x.y.z)
+release: ## Bump, check, commit and push a tag to trigger npm and GHCR publication and a GitHub release (BUMP=patch|minor|major or VERSION=x.y.z)
 	bun scripts/release.ts "$(or $(VERSION),$(BUMP),patch)"
 
 doctor: ## Check local development prerequisites
