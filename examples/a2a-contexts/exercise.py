@@ -75,14 +75,22 @@ def text(task):
     ).strip()
 
 
-def check(task, marker, seen, context=None):
-    require(task["status"]["state"] == "TASK_STATE_COMPLETED", "Turn did not complete")
-    require(text(task) == marker, "Marker recall mismatch")
+def check(task, marker, seen, context=None, label="?", resumed=False):
+    state = task.get("status", {}).get("state")
+    require(state == "TASK_STATE_COMPLETED", f"Context {label}: turn did not complete ({state})")
+    if resumed:
+        require(task.get("metadata", {}).get("opencode.resumed") == "true",
+                f"Context {label}: gateway did not confirm reattachment")
     require(bool(task["contextId"]), "Missing contextId")
     require(bool(task["id"]) and task["id"] not in seen, "Task ID was reused")
     if context is not None:
         require(task["contextId"] == context, "Context ID changed")
     seen.add(task["id"])
+    actual = text(task)
+    # Report shape only, never raw model text, provider diagnostics or native session IDs.
+    require(actual == marker,
+            f"Context {label}: marker recall mismatch (reattached={resumed}, "
+            f"response_length={len(actual)}, contains_marker={marker in actual})")
 
 
 def save(path, state):
@@ -104,7 +112,10 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:41241/")
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--binding", choices=["rpc", "http"], default="rpc")
+    parser.add_argument("--after-restart", action="store_true",
+                        help="Require confirmed native reattachment on each first follow-up")
     args = parser.parse_args()
+    require(not args.after_restart or args.phase == "continue", "Restart requires continue phase")
     client = Client(args.url)
     client.card()
     http = args.binding == "http"
@@ -114,7 +125,7 @@ def main():
         for label in ("A", "B", "C"):
             marker = f"{label}-{uuid4().hex}"
             task = client.send(f"Remember marker {marker}. Reply only with it. Do not use tools.", http=http)
-            check(task, marker, seen)
+            check(task, marker, seen, label=label)
             stored = (client.rpc("GetTask", {"id": task["id"]}) if http
                       else client.rest("tasks/" + task["id"]))
             require(stored["id"] == task["id"], "GetTask returned a different task")
@@ -126,6 +137,7 @@ def main():
     else:
         state = json.loads(args.receipt.read_text())
         contexts, seen = state["contexts"], set(state["taskIds"])
+        reattached = set()
         for label in ("B", "A", "C", "B", "A"):
             item = contexts[label]
             task = client.send(
@@ -133,7 +145,11 @@ def main():
                 item["contextId"],
                 http=http,
             )
-            check(task, item["marker"], seen, item["contextId"])
+            first_after_restart = args.after_restart and label not in reattached
+            check(task, item["marker"], seen, item["contextId"], label, first_after_restart)
+            reattached.add(label)
+            print(json.dumps({"context": label, "binding": args.binding,
+                              "reattached": first_after_restart, "passed": True}), flush=True)
         unknown = client.send("Reply SHOULD-NOT-RUN. Do not use tools.", str(uuid4()), http=http)
         require(unknown["status"]["state"] == "TASK_STATE_FAILED", "Unknown context accepted")
         state["taskIds"] = sorted(seen)
