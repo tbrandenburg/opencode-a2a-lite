@@ -170,7 +170,12 @@ jobs:
           elif [ "$DRY_RUN" = "true" ]; then
             npm publish --access public --dry-run "$ARTIFACT"
           else
-            npm publish --access public "$ARTIFACT"
+            name=$(node -p "require('./package.json').name")
+            version=$(node -p "require('./package.json').version")
+            latest=$(npm view "$name" dist-tags.latest --prefer-online)
+            # Unpublished older versions must not move the stable npm channel backwards.
+            node -e 'const [next, current] = process.argv.slice(1).map(v => { if (!/^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/.test(v)) process.exit(1); return v.split(".").map(BigInt); }); for (let i=0;i<3;i++) if (next[i] !== current[i]) process.exit(next[i] > current[i] ? 0 : 1); process.exit(1);' "$version" "$latest"
+            npm publish --access public --tag latest "$ARTIFACT"
           fi
       - name: Publish stable container to GHCR
         if: steps.vars.outputs.dry_run == 'false'
