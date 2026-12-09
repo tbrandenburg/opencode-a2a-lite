@@ -35,7 +35,7 @@ requires Linux and macOS validation and a provider-free smoke test of the
 Linux amd64 container before npm Trusted Publishing, GHCR publication and
 GitHub Release creation. Verify scope ownership, intended version and trusted publisher
 configuration before running it; monitor the workflow and check the published
-version and integrity. npm may report that a newly published version is still
+version and integrity. The stable-channel guard queries the exact npm latest tag\nusing structured JSON, logs the validated candidate and current version, and\nrejects older or unconfirmed versions. PR release validation exercises this\nread-only registry lookup; it never uploads a package. npm may report that a newly published version is still
 being processed before it becomes visible.
 
 If the atomic push fails, inspect the local commit/tag and remote state; do not

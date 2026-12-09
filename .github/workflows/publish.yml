@@ -10,6 +10,9 @@ on:
       - "Dockerfile"
       - "scripts/docker-smoke.sh"
       - "scripts/docker-publish.sh"
+      - "scripts/npm-latest.mjs"
+      - "tests/npm-latest.test.ts"
+      - "tests/docker-publish.test.ts"
       - "package.json"
       - "bun.lock"
   workflow_dispatch:
@@ -52,6 +55,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the npm stable channel without publishing
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          node scripts/npm-latest.mjs "$name" "$version"
       - name: Build and verify release image without publishing
         run: |
           docker build --platform linux/amd64 -t opencode-a2a-lite:release-test .
@@ -172,9 +180,12 @@ jobs:
           else
             name=$(node -p "require('./package.json').name")
             version=$(node -p "require('./package.json').version")
-            latest=$(npm view "$name" dist-tags.latest --prefer-online)
             # Unpublished older versions must not move the stable npm channel backwards.
-            node -e 'const [next, current] = process.argv.slice(1).map(v => { if (!/^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/.test(v)) process.exit(1); return v.split(".").map(BigInt); }); for (let i=0;i<3;i++) if (next[i] !== current[i]) process.exit(next[i] > current[i] ? 0 : 1); process.exit(1);' "$version" "$latest"
+            relation=$(node scripts/npm-latest.mjs "$name" "$version")
+            if [ "$relation" != "ahead" ]; then
+              echo "::error::Release must be newer than npm latest, or already published with matching integrity."
+              exit 1
+            fi
             npm publish --access public --tag latest "$ARTIFACT"
           fi
       - name: Publish stable container to GHCR

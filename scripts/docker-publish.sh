@@ -52,18 +52,12 @@ fi
 # Never roll latest back when retrying an older release.
 promotion=
 for ((attempt=0; attempt<12; attempt++)); do
-  if latest=$(npm view "$name" dist-tags.latest --prefer-online 2>/dev/null); then
-    if [[ $latest =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-      promotion=$(node -e '
-        const [candidate, latest] = process.argv.slice(1).map(v => v.split(".").map(BigInt));
-        for (let i = 0; i < 3; i++) {
-          if (candidate[i] < latest[i]) { console.log("skip"); process.exit(); }
-          if (candidate[i] > latest[i]) { console.log("wait"); process.exit(); }
-        }
-        console.log("promote");
-      ' "$version" "$latest")
-      if [[ $promotion != wait ]]; then break; fi
-    fi
+  if relation=$(node "$(dirname "${BASH_SOURCE[0]}")/npm-latest.mjs" "$name" "$version"); then
+    case $relation in
+      equal) promotion=promote; break ;;
+      behind) promotion=skip; break ;;
+      ahead) promotion=wait ;;
+    esac
   fi
   sleep 5
 done
