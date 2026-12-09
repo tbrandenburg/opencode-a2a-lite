@@ -3,7 +3,7 @@
 set -euo pipefail
 
 local_image=${1:?Usage: bash scripts/docker-publish.sh IMAGE}
-image="ghcr.io/${GITHUB_REPOSITORY,,}"
+image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
 version=$(node -p "require('./package.json').version")
 name=$(node -p "require('./package.json').name")
 revision=$(git rev-parse HEAD)
