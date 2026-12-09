@@ -37,9 +37,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
         with:
           persist-credentials: false
-      - name: Build gateway with OpenCode 2.5.0
+      - name: Build gateway with the repository-pinned OpenCode
         run: |
-          docker build --build-arg OPENCODE_VERSION=2.5.0 \
+          docker build \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.description=OpenCode A2A gateway (Linux amd64)" \
