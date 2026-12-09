@@ -26,6 +26,7 @@ const messages = {
   directory:
     "Workspace must be an existing directory; select a trusted directory with --workspace or A2A_WORKSPACE.",
   port: "Invalid port: use an integer from 0 through 65535 with --port or A2A_PORT.",
+  corsOrigin: "Invalid --cors-origin: use distinct exact HTTP loopback origins without paths or credentials.",
   promptTimeout:
     "Invalid prompt timeout: use an integer with ms, s, m or h (30 to 2147483647ms), or unlimited.",
   identity:
