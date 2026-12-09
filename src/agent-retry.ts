@@ -1,15 +1,15 @@
 import { StartupError } from "./startup-error.js";
-import { validateAgentPermissions } from "./runtime-policy-check.js";
+import { AgentPolicyError, validateAgentPermissions } from "./runtime-policy-check.js";
 import type { Exception } from "./policy-file.js";
 import type { PolicyProfile } from "./runtime-policy.js";
 import { validateNativeRole, type NativeRole } from "./native-role.js";
-
-const POLICY_MESSAGE = new StartupError("policy").message;
 
 export type AgentRetry = {
   deadlineMs: number;
   maxAttempts: number;
   delayMs: number;
+  // Only for controlled negative test fixtures; production always uses the full retry budget.
+  stopOnConflict?: boolean;
 };
 
 // Probes take 10-36s on a slow cold host (#93), so the budget covers about five of them.
@@ -40,8 +40,8 @@ function pause(ms: number, abort: AbortSignal) {
 // OpenCode 2.3.x/2.4.x intermittently report `debug agents` without the private global config for
 // one process. Only this probe is retried, each time in a fresh process, with capped exponential
 // backoff until a monotonic deadline or attempt cap. A deterministic weakening fails every attempt
-// and keeps the sanitized policy error. A caller running an intentional negative probe can
-// explicitly request one attempt; the production retry budget is unchanged.
+// and keeps the sanitized policy error. Negative fixtures may stop on observed conflicting
+// rules, but missing or incomplete rules retain the retry budget.
 export async function verifyAgents(
   run: (args: string[]) => Promise<string>,
   policy: PolicyProfile,
@@ -61,10 +61,9 @@ export async function verifyAgents(
         console.error(`Private runtime preflight: agent check passed on attempt ${attempt}`);
       return;
     } catch (error) {
-      const weakened = error instanceof StartupError && error.message === POLICY_MESSAGE;
-      if (!weakened) throw error;
-      if (retry.maxAttempts === 1) {
-        console.error("Private runtime preflight: capability policy rejected (single-attempt check)");
+      if (!(error instanceof AgentPolicyError)) throw error;
+      if (retry.stopOnConflict && error.reason === "conflict") {
+        console.error("Private runtime preflight: observed conflicting permission rules (negative probe)");
         throw error;
       }
       const wait = Math.min(retry.delayMs * 2 ** (attempt - 1), AGENT_RETRY_DELAY_CAP_MS);
