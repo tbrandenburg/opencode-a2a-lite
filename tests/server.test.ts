@@ -157,7 +157,12 @@ test("HTTP+JSON uses the same task store, context validation and cancellation as
   let taskId = "";
   try {
     // Read until the fixture's prompt is active, then cancel from the other binding.
-    while (!wire.split("\n\n").slice(0, -1).some((frame) => frame.includes("ready"))) {
+    while (
+      !wire
+        .split("\n\n")
+        .slice(0, -1)
+        .some((frame) => frame.includes("ready"))
+    ) {
       const chunk = await reader.read();
       if (chunk.done) throw new Error("Stream ended before active prompt");
       wire += decoder.decode(chunk.value, { stream: true });
@@ -205,7 +210,9 @@ test("HTTP+JSON uses the same task store, context validation and cancellation as
 test("browser allowlist accepts only distinct canonical HTTP loopback origins", async () => {
   const values = ["http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:3000"];
   expect(browserOrigins(values)).toEqual(values);
-  expect(parseOptions(["--cors-origin", values[0]!, "--cors-origin", values[1]!], {})).toMatchObject({
+  expect(
+    parseOptions(["--cors-origin", values[0]!, "--cors-origin", values[1]!], {}),
+  ).toMatchObject({
     action: "run",
     server: { corsOrigins: values.slice(0, 2) },
   });
@@ -255,7 +262,12 @@ test("HTTP+JSON and JSON-RPC accept only explicitly trusted browser origins", as
     const rpcBlocked = await fetch(url, {
       method: "POST",
       headers: { ...REST_HEADERS, Origin: bad },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "SendMessage", params: { message: message("whoami") } }),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "SendMessage",
+        params: { message: message("whoami") },
+      }),
     });
     expect(rpcBlocked.status).toBe(403);
   }
@@ -275,7 +287,9 @@ test("HTTP+JSON and JSON-RPC accept only explicitly trusted browser origins", as
   // No blocked browser request could allocate an earlier ACP session.
   expect(task.metadata["opencode.sessionId"]).toBe("session-1");
   const off = await gateway().start();
-  expect((await rest(off.url, "message:send", { message: message("whoami") }, origin)).status).toBe(403);
+  expect((await rest(off.url, "message:send", { message: message("whoami") }, origin)).status).toBe(
+    403,
+  );
   expect((await rest(off.url, "message:send", { message: message("whoami") })).status).toBe(200);
 });
 
