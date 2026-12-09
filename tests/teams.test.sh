@@ -9,7 +9,7 @@ mkdir -p -- "$repo/.test-results"
 fixture=$(mktemp -d -- "$repo/.test-results/teams.XXXXXXXX")
 mkdir -- "$fixture/bin" "$fixture/listeners" "$fixture/tmp" "$fixture/checkout"
 mkdir -p -- "$fixture/checkout/examples" "$fixture/checkout/dist/src"
-cp -- "$repo/Makefile" "$fixture/checkout/"
+cp -- "$repo/Makefile" "$repo/package.json" "$fixture/checkout/"
 cp -R -- "$repo/examples/teams" "$fixture/checkout/examples/"
 touch -- "$fixture/checkout/dist/src/cli.js"
 export TMPDIR="$fixture/tmp"
@@ -297,7 +297,7 @@ silent_logs=("$fixture/silent.json.state"/worker.*/worker.err)
 [[ ${#silent_logs[@]} == 1 && -f ${silent_logs[0]} && -f ${silent_logs[0]%worker.err}ready.jsonl ]]
 
 printf 'fixture brief\n' >"$fixture/brief with spaces.md"
-printf '%s\n' 'opencode v2.3.0' >"$fixture/opencode-version"
+printf '%s\n' "opencode v$(jq -er .opencodeRuntime.recommended "$repo/package.json")" >"$fixture/opencode-version"
 env -u A2ABRIDGE_BIN make --no-print-directory team-up NETWORK="$network" MODE=run \
   PROMPT_FILE="$fixture/brief with spaces.md" >"$fixture/answer" 2>"$fixture/status"
 [[ $(<"$fixture/answer") == 'Answer for fixture brief' ]]
