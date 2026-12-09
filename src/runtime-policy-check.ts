@@ -12,6 +12,16 @@ import {
 import { StartupError } from "./startup-error.js";
 import type { NativeRole } from "./native-role.js";
 
+type AgentPolicyViolation = "unconfirmed" | "conflict";
+
+// A conflict means the reported ordered rules contain both a required effect and a
+// subsequent contradictory effect. It does not establish configuration provenance.
+export class AgentPolicyError extends StartupError {
+  constructor(readonly reason: AgentPolicyViolation) {
+    super("policy");
+  }
+}
+
 const record = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
@@ -32,7 +42,7 @@ function matches(pattern: string, value: string) {
 // A blanket rule for the action must end with the required effect, and no later rule that matches
 // the action by exact name or wildcard (for any resource) may differ; otherwise a narrower project
 // rule could re-open it. OpenCode asks when nothing matches.
-function holds(rules: readonly unknown[], action: string, wanted: string) {
+function blanketViolation(rules: readonly unknown[], action: string, wanted: string) {
   const matching = rules.flatMap((item, index) =>
     record(item) &&
     typeof item.action === "string" &&
@@ -42,14 +52,16 @@ function holds(rules: readonly unknown[], action: string, wanted: string) {
       : [],
   );
   const blanket = matching.filter((item) => item.resource === "*" && item.effect === wanted).at(-1);
-  return (
-    Boolean(blanket) &&
-    matching.every((item) => item.index < blanket!.index || item.effect === wanted)
-  );
+  if (!blanket) return "unconfirmed";
+  const overrides = matching.filter((item) => item.index > blanket.index && item.effect !== wanted);
+  if (!overrides.length) return undefined;
+  return overrides.some((item) => ["allow", "deny", "ask"].includes(String(item.effect)))
+    ? "conflict"
+    : "unconfirmed";
 }
 
 // Last matching rule decides; an agent-level deny after an exception therefore wins.
-function effective(rules: readonly unknown[], action: string, resource: string) {
+function exceptionViolation(rules: readonly unknown[], action: string, resource: string) {
   const found = rules.filter(
     (item) =>
       record(item) &&
@@ -59,7 +71,12 @@ function effective(rules: readonly unknown[], action: string, resource: string) 
       matches(item.resource, resource),
   );
   const last: unknown = found.at(-1);
-  return record(last) ? last : undefined;
+  if (record(last) && last.effect === "allow") return undefined;
+  return record(last) &&
+    (last.effect === "deny" || last.effect === "ask") &&
+    found.some((item) => record(item) && item.effect === "allow")
+    ? "conflict"
+    : "unconfirmed";
 }
 
 // OpenCode silently drops invalid statements, so the private document it reports must equal
@@ -90,19 +107,26 @@ export function validateAgentPermissions(
   exceptions: readonly Exception[] = [],
 ) {
   const agents = parse(output);
-  if (!agents.length) throw new StartupError("policy");
+  if (!agents.length) throw new AgentPolicyError("unconfirmed");
+  let unconfirmed = false;
+  const check = (violation: AgentPolicyViolation | undefined) => {
+    if (violation === "conflict") throw new AgentPolicyError("conflict");
+    if (violation === "unconfirmed") unconfirmed = true;
+  };
   for (const agent of agents) {
-    if (!record(agent) || !Array.isArray(agent.permissions)) throw new StartupError("policy");
+    if (!record(agent) || !Array.isArray(agent.permissions)) {
+      unconfirmed = true;
+      continue;
+    }
     const rules: readonly unknown[] = agent.permissions;
     for (const required of requiredAgentEffects(profile))
-      if (!holds(rules, required.action, required.effect)) throw new StartupError("policy");
+      check(blanketViolation(rules, required.action, required.effect));
     const primary = agent.hidden !== true && agent.mode !== "subagent";
     if (profile === "full-access" && primary)
-      for (const action of FULL_ACCESS_ALLOWED)
-        if (!holds(rules, action, "allow")) throw new StartupError("policy");
+      for (const action of FULL_ACCESS_ALLOWED) check(blanketViolation(rules, action, "allow"));
     if (primary)
       for (const needed of exceptionStatements(exceptions).permissions)
-        if (effective(rules, needed.action, needed.resource)?.effect !== "allow")
-          throw new StartupError("policy");
+        check(exceptionViolation(rules, needed.action, needed.resource));
   }
+  if (unconfirmed) throw new AgentPolicyError("unconfirmed");
 }
