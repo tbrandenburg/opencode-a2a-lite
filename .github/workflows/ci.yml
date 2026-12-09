@@ -119,17 +119,18 @@ jobs:
           bun-version: "1.4.4"
       - name: Install locked dependencies
         run: make install
-      - name: Install pinned OpenCode v2.5.0 from npm (same distribution as Docker)
+      - name: Install repository-pinned OpenCode from npm (same distribution as Docker)
         run: |
           set -euo pipefail
           tools="$RUNNER_TEMP/opencode-inherit"
           mkdir -p "$tools"
-          npm install --prefix "$tools" --no-audit --no-fund --save-exact @opencode/cli@2.5.0
-          test "$("$tools/node_modules/.bin/opencode" --version)" = "opencode v2.5.0"
+          version=$(jq -er .opencodeRuntime.recommended package.json)
+          npm install --prefix "$tools" --no-audit --no-fund --save-exact "@opencode/cli@$version"
+          test "$("$tools/node_modules/.bin/opencode" --version)" = "opencode v$version"
           echo "$tools/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Compare native run with A2A inherited permissions (no provider credentials)
         timeout-minutes: 7
         run: make inherit-smoke
-      - name: Verify capability profiles and persistent-state authority on OpenCode 2.5.0
+      - name: Verify capability profiles and persistent-state authority on the pinned OpenCode
         timeout-minutes: 15
         run: make policy-smoke
