@@ -1,15 +1,18 @@
 # Build the checked-out gateway from the repository root.
 FROM node:24-bookworm-slim
 
-ARG OPENCODE_VERSION=2.5.0
+# Default to the repository-wide runtime pin; override for compatibility probes.
+ARG OPENCODE_VERSION
+WORKDIR /app
+COPY package.json ./
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git iproute2 procps \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g bun@1.4.4 "@opencode/cli@${OPENCODE_VERSION}" \
-    && opencode --version
+    && version="${OPENCODE_VERSION:-$(node -p "require('./package.json').opencodeRuntime.recommended")}" \
+    && npm install -g bun@1.4.4 "@opencode/cli@$version" \
+    && test "$(opencode --version)" = "opencode v$version"
 
-WORKDIR /app
-COPY package.json bun.lock tsconfig.json ./
+COPY bun.lock tsconfig.json ./
 RUN bun install --frozen-lockfile
 COPY src ./src
 RUN bun run build \
