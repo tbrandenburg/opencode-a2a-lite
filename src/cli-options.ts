@@ -4,6 +4,7 @@ import { StartupError } from "./startup-error.js";
 import { parseIdentity } from "./identity.js";
 import { validatePassEnv } from "./runtime-environment.js";
 import { validateRoleOptions } from "./native-role.js";
+import { browserOrigins } from "./browser-access.js";
 
 type Options =
   | { action: "help" }
@@ -54,6 +55,7 @@ export function parseOptions(
   });
   const access = parseAccess(flags.get("--access")?.[0]);
   const extras = parseEnable(flags.get("--enable") ?? []);
+  const origins = browserOrigins(flags.get("--cors-origin"));
   if (access === "inherit") {
     const incompatible = ["--pass-env", "--no-env", "--policy-file", "--state-dir", "--agent"];
     if (incompatible.some((flag) => flags.has(flag))) throw new StartupError("inheritConflict");
@@ -65,6 +67,7 @@ export function parseOptions(
         workspace,
         ...(promptFile === undefined ? {} : { systemPromptFile: resolve(cwd, promptFile) }),
         port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
+      ...(origins.length ? { corsOrigins: origins } : {}),
         acp: { ...promptOptions(flags).acp, env: { ...env } },
         ...executorOptions(extras),
         ...(identity === undefined ? {} : { identity }),
@@ -89,6 +92,7 @@ export function parseOptions(
       ...(agent === undefined ? {} : { agent }),
       ...(promptFile === undefined ? {} : { systemPromptFile: resolve(cwd, promptFile) }),
       port: parsePort(flags.get("--port")?.[0] ?? env.A2A_PORT),
+        ...(origins.length ? { corsOrigins: origins } : {}),
       ...(names.length ? { passEnv: names } : {}),
       ...promptOptions(flags),
       ...executorOptions(extras),
@@ -181,7 +185,7 @@ function privateOptions(
 }
 
 const VALUELESS = new Set(["--help", "--version", "--no-env"]);
-const REPEATABLE = new Set(["--pass-env", "--enable"]);
+const REPEATABLE = new Set(["--pass-env", "--enable", "--cors-origin"]);
 const VALUED = new Set([
   "--name",
   "--description",
